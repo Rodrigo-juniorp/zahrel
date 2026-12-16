@@ -103,10 +103,12 @@ Nada aqui guarda estado de negócio: é apresentação sobre o mesmo núcleo.
 Três decisões que economizam trabalho:
 
 - **Sem `uHue`.** A referência girava a matiz num shader; a marca tem uma cor só, então a rampa é constante.
-- **36.000 grãos, não 96.000.** A sidebar usa ~190 px; a densidade da referência foi feita para 1080 px e o ganho é compensado por `uGain`, então a luz total não muda.
+- **96.000 grãos, como a referência.** Chegamos a cortar para 36.000 e o resultado foi pior sem ganho: o custo é de preenchimento (a área da esfera), não de vértices. Medido com `gl.finish()` a 368×368, 36 mil custa 0,46 ms e 96 mil custa 0,47 ms por quadro. Menos grãos só engrossa o grão da nuvem.
 - **Sem WebGL2, esfera em CSS.** `NeuralOrb.create()` sonda um canvas descartável antes: um canvas mantém o primeiro tipo de contexto que entrega, então falhar no canvas real travaria o fallback.
 
-Custo medido com `gl.finish()`: **0,69 ms por quadro** a 368×368 (4% do orçamento de 60 fps).
+Custo medido com `gl.finish()`: **0,47 ms por quadro** a 368×368 e 0,59 ms a 392×392 — cerca de 3% do orçamento de 60 fps.
+
+A construção é uma vez só, no mount: ~130 ms (shaders, texturas e os 96 mil grãos em `Float32Array`, 4,4 MB de VRAM). É o preço do primeiro quadro do orbe, não de cada quadro.
 
 O movimento respeita `prefers-reduced-motion` (desenha só na troca de fase) e não desenha nada com `document.hidden`.
 

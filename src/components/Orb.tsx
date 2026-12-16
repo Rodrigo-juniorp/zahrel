@@ -8,8 +8,13 @@ import { DONE_MS, OrbParams, resolveOrbState, type OrbPhase, type OrbState } fro
  * Desenha com WebGL2 quando dá; sem WebGL2 (ou com render target float
  * indisponível) vira uma esfera em CSS — nunca uma tela vazia. O movimento
  * respeita `prefers-reduced-motion`: nesse caso só desenha na troca de fase.
+ *
+ * São 96 mil grãos, como no renderer original, porque o custo é de
+ * preenchimento (a área da esfera), não de vértices: medido aqui, 36 mil e 96
+ * mil dão o mesmo ~0,5 ms por quadro a 368². Menos grãos só engrossa o grão da
+ * nuvem, sem ganho de desempenho.
  */
-export function Orb({ phase, grains = 36000 }: { phase: OrbPhase; grains?: number }) {
+export function Orb({ phase, grains = 96000 }: { phase: OrbPhase; grains?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fallback, setFallback] = useState(false);
   const phaseRef = useRef(phase);
