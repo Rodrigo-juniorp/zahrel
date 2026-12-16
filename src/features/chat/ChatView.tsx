@@ -5,6 +5,7 @@ import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
 import type { AgentPreset, ChatMessage, OllamaModel } from "../../lib/types";
+import { useSessions as useSessionHook } from "../../lib/sessions";
 
 interface ChatViewProps {
   sessions: ReturnType<typeof useSessions>;
@@ -21,13 +22,18 @@ const SUGGESTIONS = [
 ];
 
 export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewProps) {
-  const { active, create, appendMessage, patchLast, update } = sessions;
+  const { active, create, appendMessage, patchLast, update, renameSession, exportSession, importSession, searchMessages } = sessions;
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toolsOn, setToolsOn] = useState(false);
   const [thinkOn, setThinkOn] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<{ id: string; tool: string; summary: string } | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameOpen, setRenameOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -48,6 +54,12 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   useEffect(() => {
     inputRef.current?.focus();
   }, [active?.id]);
+
+  useEffect(() => {
+    setSearchResults(
+      active?.id ? searchMessages(active.id, searchQuery) : [],
+    );
+  }, [searchQuery, active?.id]);
 
   async function send(raw: string) {
     const text = raw.trim();
@@ -210,6 +222,98 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
         >
           +
         </button>
+
+        {/* Buscar mensagens nesta sessão */}
+        {active && (
+          <div className="search-bar" style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-color)" }}>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && setSearchOpen(!searchOpen)}
+              placeholder="Buscar mensagens..."
+              className="input search-input"
+              aria-label="Buscar mensagens"
+              style={{ width: searchOpen ? "250px" : "0px", padding: "4px 8px", fontSize: "0.875rem", border: "1px solid var(--border-color)", borderRadius: "4px", background: "var(--bg-input)", color: "var(--text-color)", transition: "width 0.2s" }}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+            />
+            {searchOpen && (
+              <div style={{ marginTop: 4, maxHeight: 200, overflow: "auto" }}>
+                {searchResults.map((msg) => (
+                  <div
+                    key={`${msg.role}-${msg.content?.slice(0, 40)}`}
+                    style={{ padding: "2px 4px", cursor: "pointer", fontSize: "0.8125rem" }}
+                    onClick={() => {
+                      const scrollTo = active?.messages.findIndex(
+                        (m) => m.role === msg.role && m.content === msg.content
+                      );
+                      if (scrollTo >= 0) {
+                        const el = document.querySelector(
+                          `.msg-${msg.role}-${active?.id}-${scrollTo}`
+                        );
+                        if (el) el.scrollIntoView({ behavior: "smooth" });
+                      }
+                    }}
+                  >
+                    {msg.content?.slice(0, 60)}${msg.content?.length > 60 ? "…" : ""}…
+                  </div>
+                ))}
+                {!searchResults.length && (
+                  <div style={{ padding: "2px 4px", fontSize: "0.8125rem", color: "var(--muted-color)" }}>
+                    Nenhum resultado
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Renomear conversa (clicar no título) */}
+        {active && (
+          <button
+            type="button"
+            className="toggle"
+            style={{ marginLeft: 8, background: "none", border: "none" }}
+            onClick={() => setRenameOpen(true)}
+            aria-label="Renomear conversa"
+            title="Renomear conversa"
+          >
+            ✎
+          </button>
+        )}
+
+        {/* Modal de renomear (simples) */}
+        {renameOpen && (
+          <div style={{ marginTop: 8, padding: 8, background: "var(--bg-card)", borderRadius: 4, border: "1px solid var(--border-color)" }}>
+            <input
+              type="text"
+              value={renameTitle}
+              onChange={(e) => setRenameTitle(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && (renameSession(active.id, e.target.value), setRenameOpen(false))}
+              aria-label="Novo título da conversa"
+              style={{ width: "100%", padding: "4px 8px", fontSize: "0.875rem", border: "1px solid var(--border-color)", borderRadius: "4px", background: "var(--bg-input)", color: "var(--text-color)" }}
+            />
+            <div style={{ marginTop: 4, display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setRenameOpen(false)}
+                style={{ marginLeft: 4, padding: "4px 8px" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => (renameSession(active.id, renameTitle), setRenameOpen(false))}
+                style={{ marginLeft: 4, padding: "4px 8px" }}
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       <div className="messages" ref={scrollRef}>

@@ -67,6 +67,7 @@ function write(sessions: Session[]): void {
   }
 }
 
+/** Título automático a partir da primeira mensagem do usuário */
 export function titleFrom(messages: ChatMessage[]): string {
   const first = messages.find((m) => m.role === "user")?.content ?? "Nova conversa";
   const clean = first.replace(/\s+/g, " ").trim();
@@ -102,9 +103,9 @@ export function useSessions() {
   }, []);
 
   const update = useCallback((id: string, patch: Partial<Session>) => {
-    setSessions((prev) =>
+    setSessions((prev =>
       prev.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: Date.now() } : s)),
-    );
+    ));
   }, []);
 
   const remove = useCallback((id: string) => {
@@ -143,5 +144,65 @@ export function useSessions() {
     );
   }, []);
 
-  return { sessions, active, activeId, setActiveId, create, update, remove, appendMessage, patchLast };
+  // NOVAS FUNCIONALIDADES
+
+  /** Renomeia uma sessão (salva novo título no localStorage) */
+  const renameSession = useCallback((id: string, newTitle: string) => {
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === id ? { ...s, title: newTitle.trim() || "Nova conversa", updatedAt: Date.now() } : s,
+      ),
+    );
+  }, []);
+
+  /** Exporta uma sessão como string JSON (pode ser salvo como arquivo .zahrel) */
+  const exportSession = useCallback((id: string): string => {
+    const session = sessions.find((s) => s.id === id);
+    if (!session) return "";
+    const lean = session.messages.map((msg) => ({ role: msg.role, content: msg.content }));
+    return JSON.stringify({
+      id: session.id,
+      title: session.title,
+      model: session.model,
+      agentId: session.agentId,
+      messages: lean,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+    });
+  }, [sessions]);
+
+  /** Importa uma sessão a partir de string JSON (cria nova sessão na lista) */
+  const importSession = useCallback((data: string): { id: string; shouldFocus: boolean } => {
+    try {
+      const parsed = JSON.parse(data);
+      if (!parsed.id || !parsed.title) return { id: "", shouldFocus: false };
+      const newSession: Session = {
+        id: parsed.id,
+        title: parsed.title || "Conversa importada",
+        model: parsed.model || "qwen3.5:9b",
+        agentId: parsed.agentId || "zahrel",
+        messages: parsed.messages || [],
+        createdAt: parsed.createdAt ?? Date.now(),
+        updatedAt: parsed.updatedAt ?? Date.now(),
+      };
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveId(parsed.id);
+      return { id: parsed.id, shouldFocus: true };
+    } catch {
+      return { id: "", shouldFocus: false };
+    }
+  }, []);
+
+  /** Busca mensagens por termo dentro de uma sessão */
+  const searchMessages = useCallback((id: string, query: string): ChatMessage[] => {
+    const session = sessions.find((s) => s.id === id);
+    if (!session) return [];
+    const lowerQuery = query.toLowerCase();
+    return session.messages.filter((msg) =>
+      msg.content?.toLowerCase().includes(lowerQuery) ||
+      (msg.thinking?.toLowerCase().includes(lowerQuery) ?? false)
+    );
+  }, [sessions]);
+
+  return { sessions, active, activeId, setActiveId, create, update, remove, appendMessage, patchLast, renameSession, exportSession, importSession, searchMessages };
 }

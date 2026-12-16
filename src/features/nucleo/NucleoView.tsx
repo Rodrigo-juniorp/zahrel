@@ -46,13 +46,15 @@ function loadFolded(): Record<string, boolean> {
 }
 
 export function NucleoView({ sessions, models, agents, fallbackModel, status, skillsCount }: NucleoProps) {
-  const { active, create, appendMessage, patchLast } = sessions;
+  const { active, create, appendMessage, patchLast, renameSession, exportSession, importSession, searchMessages } = sessions;
   const phase = useOrbPhase();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [folded, setFolded] = useState<Record<string, boolean>>(loadFolded);
+  const [conversaSelecionada, setConversaSelecionada] = useState<string | null>(null);
+  const [listaConversas, setListaConversas] = useState<Session[]>(() => sessions.sessions ?? sessions.active ? [sessions.active] : []);
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -71,6 +73,13 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    const newList = sessions.active ? [sessions.active] : [];
+    // Adicionar sessões existentes (do localStorage)
+    const allSessions = [...new Set([...listaConversas, ...(sessions.sessions || [])])];
+    setListaConversas(allSessions.length > 0 ? allSessions : newList);
+  }, [sessions.sessions, sessions.active, listaConversas]);
 
   useEffect(() => {
     const el = logRef.current;
