@@ -90,3 +90,14 @@ export interface SkillSummary {
   always?: boolean;
   categoria?: string;
 }
+
+/** Permissão de acesso ao microfone */
+export type VoicePermission = "granted" | "denied" | "unknown";
+
+/** Configuração de voz do usuário */
+export interface VoiceConfig {
+  enabled: boolean; // toggle na interface (Header/Settings)
+  permission: VoicePermission; // estado atual do navegador
+  continuous: boolean; // ouvir continuamente ou por frase/atalho
+  language: string; // código de idioma (pt-BR, en-US, es-ES, etc.)
+}

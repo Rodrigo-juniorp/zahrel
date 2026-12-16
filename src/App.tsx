@@ -23,6 +23,12 @@ export default function App() {
   const [agenteModo, setAgenteModo] = useState<AgentMode>("standard");
   // splash de abertura (HUD do OpenUltron): some sozinho e nunca bloqueia clique
   const [splash, setSplash] = useState(true);
+  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
+    enabled: false,
+    permission: "unknown",
+    continuous: false,
+    language: "pt-BR",
+  });
 
   useEffect(() => {
     const id = window.setTimeout(() => setSplash(false), 2500);
