@@ -1,6 +1,6 @@
 export type Role = "user" | "assistant" | "system";
 
-export type AgentMode = "standard" | "tool-use" | "research" | "code";
+export type AgentMode = "standard" | "tool-use" | "research" | "code" | "conselho";
 
 export interface ChatMessage {
   role: Role;
@@ -9,6 +9,18 @@ export interface ChatMessage {
   thinking?: string;
   toolName?: string;
   toolCallId?: string;
+}
+
+export type AIProvider = "ollama" | "openai" | "anthropic" | "google";
+
+export interface ProviderConfig {
+  id: string;
+  name: string;
+  provider: AIProvider;
+  apiKey?: string; // sem salvamento persistente por segurança default
+  baseURL?: string;
+  models: string[]; // modelos disponíveis (podem ser carregados dinamicamente)
+  enabled: boolean; // toggle na interface
 }
 
 export interface ChatRequest {
@@ -64,10 +76,11 @@ export interface AgentPreset {
   name: string;
   description: string;
   system: string;
-  modulo: string; // "standard" | "tool-use" | "research" | "code"
+  modulo: string; // "standard" | "tool-use" | "research" | "code" | "conselho"
   caminho: boolean; // legado: Modo Caminho bíblico
   tools: string[]; // ids de skills/tools permitidas
   habilidades: string[]; // nomes de skills carregáveis
+  provider: AIProvider; // provedor ativo para este agente
 }
 
 export interface SkillSummary {

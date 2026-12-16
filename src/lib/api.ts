@@ -4,6 +4,7 @@ import type {
   AppStatus,
   ChatRequest,
   OllamaModel,
+  ProviderConfig,
   SkillSummary,
   StreamEvent,
 } from "./types";
@@ -198,6 +199,157 @@ function devAgents(): AgentPreset[] {
       caminho: false,
       tools: [],
       habilidades: [],
+      provider: "ollama",
     },
   ];
+}
+
+/** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário) */
+export const DEFAULT_PROVIDERS: ProviderConfig[] = [
+  {
+    id: "ollama-local",
+    name: "Ollama Local",
+    provider: "ollama",
+    enabled: true,
+    models: ["qwen3.5:9b", "llama2", "mistral"],
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    provider: "openai",
+    enabled: false, // usuário deve inserir API key
+    models: ["gpt-4o", "gpt-4", "gpt-3.5-turbo"],
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic Claude",
+    provider: "anthropic",
+    enabled: false,
+    models: ["claude-3-5-sonnet-20240620", "claude-3-opus-20240229"],
+  },
+  {
+    id: "google",
+    name: "Google Gemini",
+    provider: "google",
+    enabled: false,
+    models: ["gemini-1.5-flash", "gemini-1.5-pro"],
+  },
+];
+
+/** Lista todos os provedores configurados (Tauri + fallback web) */
+export async function listProviders(): Promise<ProviderConfig[]> {
+  if (isTauri) {
+    return invoke<ProviderConfig[]>("list_providers");
+  }
+  return DEFAULT_PROVIDERS.filter((p) => p.enabled);
+}
+
+/** Define se um provedor está ativo ou não. Só funciona em modo Tauri. */
+export async function setProviderEnabled(id: string, enabled: boolean): Promise<boolean> {
+  if (!isTauri) return false;
+  return invoke<boolean>("set_provider_enabled", { id, enabled });
+}
+
+/** Streaming de chat com provedor externo (OpenAI, Anthropic, Google) */
+export async function chatStreamWithProvider(
+  request: ChatRequest,
+  onEvent: (event: StreamEvent) => void,
+  provider: AIProvider,
+  apiKey: string,
+  baseURL?: string
+): Promise<void> {
+  const startedAt = performance.now();
+  onEvent({ type: "start", model: request.model });
+
+  const messages = request.system
+    ? [{ role: "system" as const, content: request.system }, ...request.messages]
+    : request.messages;
+
+  let url: string;
+  let headers: Record<string, string> = { "Content-Type": "application/json" };
+
+  // Adiciona API key ao header se fornecida
+  if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+
+  switch (provider) {
+    case "openai":
+      url = baseURL || "https://api.openai.com/v1/chat/completions";
+      break;
+    case "anthropic":
+      url = baseURL || "https://api.anthropic.com/v1/messages";
+      headers["x-api-key"] = apiKey || "";
+      headers["anthropic-version"] = "2023-06-01";
+      break;
+    case "google":
+      url = baseURL || "https://generativelanguage.googleapis.com/v1beta/models:generateContent?key=" + (apiKey || "");
+      headers["Content-Type"] = "application/json";
+      break;
+    default:
+      // Fallback para Ollama
+      url = `http://127.0.0.1:11434/api/chat`;
+      break;
+  }
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: request.model,
+        messages,
+        stream: true,
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      const detail = await res.text().catch(() => "Erro desconhecido");
+      onEvent({ type: "error", message: `${provider} respondeu ${res.status}. ${detail}` });
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let tokens = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+        if (!line) continue;
+
+        try {
+          const chunk = JSON.parse(line);
+          // Normalizar eventos para o formato interno do ZAHREL
+          if (chunk.choices?.[0]?.delta?.content) {
+            tokens += 1;
+            onEvent({ type: "token", text: chunk.choices[0].delta.content });
+          }
+          if (chunk.choices?.[0]?.finish_reason) {
+            onEvent({
+              type: "done",
+              totalTokens: tokens,
+              elapsedMs: Math.round(performance.now() - startedAt),
+            });
+          }
+          // Thinking para OpenAI/Anthropic
+          if (chunk.choices?.[0]?.delta?.reasoning) {
+            onEvent({ type: "token", text: chunk.choices[0].delta.reasoning, thinking: true });
+          }
+        } catch {
+          // linha parcial: ignora
+        }
+      }
+    }
+  } catch (error) {
+    onEvent({ type: "error", message: `${provider} inacessível: ${(error as Error).message}` });
+  }
 }

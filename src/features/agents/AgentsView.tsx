@@ -26,7 +26,7 @@ export function AgentsView({
           <h3>Modo Agente</h3>
           <div className="grid-cards">
             {modulos.map((modo) => {
-              const isActive = modo === agents[0]?.modo;
+              const isActive = modo === agents[0]?.modulo;
               let tagClass = "tag-amber";
               if (modo === "tool-use") tagClass = "tag-cyan";
               else if (modo === "research") tagClass = "tag-green";
@@ -56,7 +56,7 @@ export function AgentsView({
               <div className="card-meta">
                 <span className="tag">{agent.id}</span>
                 {agent.caminho && <span className="tag tag-amber">caminho</span>}
-                <span className="tag">{agent.modo}</span>
+                <span className="tag">{agent.modulo}</span>
               </div>
               <div style={{ marginTop: 12 }}>
                 <button type="button" className="btn" onClick={() => onUse(agent.id)}>
