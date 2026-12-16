@@ -1,0 +1,8 @@
+# O workspace fica em um caminho com espaco e acento ("Projeto Padrao").
+# O linker GNU do Rust no Windows monta os argumentos sem aspas e quebra
+# nesse espaco, entao o diretorio de build fica fora da arvore do projeto.
+#
+# Se o projeto for clonado em outro lugar, ajuste o caminho abaixo para um
+# diretorio sem espacos (ou use o toolchain MSVC, que nao tem esse problema).
+[build]
+target-dir = "C:/Users/rsant/zahrel-build"

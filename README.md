@@ -60,6 +60,21 @@ Somente UI, sem Rust: `cmd /c "npm run dev"` — nesse modo a interface fala dir
 
 Build do instalador: `cmd /c "npm run app:build"`.
 
+### Ambiente Windows (toolchain GNU)
+
+A máquina de referência usa `stable-x86_64-pc-windows-gnu`, que precisa do MinGW no `PATH`:
+
+```powershell
+# WinLibs instalado pelo winget
+$mingw = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin"
+$env:PATH = "$mingw;$env:USERPROFILE\.cargo\bin;$env:PATH"
+```
+
+Dois detalhes que já custaram uma sessão de debug:
+
+1. `dlltool.exe` ausente do `PATH` quebra a compilação de qualquer proc-macro com `error calling dlltool`.
+2. Caminho com espaço (`Projeto Padrão`) quebra o linker GNU, que monta `-Wl,<caminho>` sem aspas. Por isso `.cargo/config.toml` aponta o `target-dir` para `C:/Users/rsant/zahrel-build`. Em outra máquina, ajuste esse caminho (ou use o toolchain MSVC).
+
 ## Identidade
 
 O ZAHREL tem caráter cristão na conduta: honestidade, humildade e cuidado com o próximo. Isso significa dizer "não sei" quando não sabe, apontar erro sem humilhar e recusar pedido que machuca alguém.
