@@ -119,11 +119,12 @@ fn strip_front_matter(text: &str) -> &str {
     text
 }
 
-/// Front-matter minimo: `name:`, `description:` e `always:` entre as primeiras linhas.
-fn parse_front_matter(text: &str) -> Option<(String, String, bool)> {
+/// Front-matter minimo: `name:`, `description:`, `always:` e `categoria:` entre as primeiras linhas.
+fn parse_front_matter(text: &str) -> Option<(String, String, bool, String)> {
     let mut name = None;
     let mut description = None;
     let mut always = false;
+    let mut categoria = String::new();
     let mut inside = false;
 
     for line in text.lines().take(40) {
@@ -151,7 +152,7 @@ fn parse_front_matter(text: &str) -> Option<(String, String, bool)> {
         } else if let Some(value) = trimmed.strip_prefix("always:") {
             always = matches!(clean(value).to_lowercase().as_str(), "true" | "1" | "yes" | "sim");
         } else if let Some(value) = trimmed.strip_prefix("categoria:") {
-            categoria = Some(clean(value));
+            categoria = clean(value);
         }
     }
 
@@ -177,7 +178,7 @@ mod tests {
 
     #[test]
     fn le_always_do_front_matter() {
-        let (name, description, always) = parse_front_matter(COM_FRONT).expect("front-matter válido");
+        let (name, description, always, _) = parse_front_matter(COM_FRONT).expect("front-matter válido");
         assert_eq!(name, "precisao");
         assert_eq!(description, "Ser preciso");
         assert!(always);
@@ -186,7 +187,7 @@ mod tests {
     #[test]
     fn sem_always_fica_false() {
         let text = "---\nname: x\ndescription: y\n---\ncorpo\n";
-        let (_, _, always) = parse_front_matter(text).expect("front-matter válido");
+        let (_, _, always, _) = parse_front_matter(text).expect("front-matter válido");
         assert!(!always);
     }
 

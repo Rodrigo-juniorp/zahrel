@@ -95,7 +95,7 @@ pub fn run() {
             commands::app_status,
             commands::list_models,
             commands::list_agents,
-            commands::list_skills,
+            commands::list_tools_globais,
             commands::chat_stream,
             commands::cancel_generation,
             commands::respond_tool_approval,
