@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from "react";
+import { Markdown } from "../../components/Markdown";
+import { cancelGeneration, chatStream } from "../../lib/api";
+import type { useSessions } from "../../lib/sessions";
+import type { AgentPreset, ChatMessage, OllamaModel } from "../../lib/types";
+
+interface ChatViewProps {
+  sessions: ReturnType<typeof useSessions>;
+  models: OllamaModel[];
+  agents: AgentPreset[];
+  fallbackModel: string;
+}
+
+const SUGGESTIONS = [
+  "Explique este projeto e proponha a próxima etapa",
+  "Revise um trecho de código Rust quanto a segurança",
+  "Monte um plano de estudo de 7 dias para Luau",
+  "Resuma este texto em cinco pontos objetivos",
+];
+
+export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewProps) {
+  const { active, create, appendMessage, patchLast, update } = sessions;
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const model = active?.model ?? models[0]?.name ?? fallbackModel;
+  const agentId = active?.agentId ?? "zahrel";
+  const agent = agents.find((a) => a.id === agentId);
+  const caminhoOn = agent?.caminho ?? false;
+
+  const lastContent = active?.messages[active.messages.length - 1]?.content ?? "";
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [active?.id, active?.messages.length, lastContent]);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, [active?.id]);
+
+  async function send(raw: string) {
+    const text = raw.trim();
+    if (!text || busy) return;
+
+    setBusy(true);
+    setError(null);
+    setInput("");
+
+    const current = active ?? create(model, agentId);
+    const sessionId = current.id;
+    const userMessage: ChatMessage = { role: "user", content: text };
+    const history = [...current.messages, userMessage].filter((m) => m.content.trim().length > 0);
+
+    appendMessage(sessionId, userMessage);
+    appendMessage(sessionId, { role: "assistant", content: "" });
+
+    try {
+      await chatStream(
+        { model, messages: history, system: agent?.system, temperature: 0.7 },
+        (event) => {
+          if (event.type === "token") {
+            patchLast(sessionId, (content) => content + event.text);
+          } else if (event.type === "error") {
+            setError(event.message);
+          }
+        },
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+      patchLast(sessionId, (content) => (content.trim().length === 0 ? "_sem resposta do modelo_" : content));
+      inputRef.current?.focus();
+    }
+  }
+
+  async function stop() {
+    await cancelGeneration();
+    setBusy(false);
+  }
+
+  function selectModel(next: string) {
+    if (active) update(active.id, { model: next });
+    else create(next, agentId);
+  }
+
+  function selectAgent(next: string) {
+    if (active) update(active.id, { agentId: next });
+    else create(model, next);
+  }
+
+  function toggleCaminho() {
+    const next = caminhoOn ? "zahrel" : "caminho";
+    selectAgent(next);
+  }
+
+  return (
+    <div className="chat">
+      <header className="topbar">
+        <span className="topbar-title serif">{active?.title ?? "Nova conversa"}</span>
+        <div className="topbar-spacer" />
+
+        <select
+          className="select"
+          value={model}
+          onChange={(e) => selectModel(e.target.value)}
+          aria-label="Modelo"
+        >
+          {models.length === 0 && <option value={fallbackModel}>{fallbackModel}</option>}
+          {models.map((m) => (
+            <option key={m.name} value={m.name}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="select"
+          value={agentId}
+          onChange={(e) => selectAgent(e.target.value)}
+          aria-label="Agente"
+          style={{ maxWidth: 180 }}
+        >
+          {agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={caminhoOn}
+          onClick={toggleCaminho}
+          title="Modo Caminho: leitura bíblica, devocional e reflexão"
+        >
+          Caminho
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => create(model, agentId)}
+          aria-label="Nova conversa"
+          title="Nova conversa"
+        >
+          +
+        </button>
+      </header>
+
+      <div className="messages" ref={scrollRef}>
+        {!active || active.messages.length === 0 ? (
+          <div className="empty">
+            <h1 className="serif">
+              O que vamos construir, <em>hoje</em>?
+            </h1>
+            <p>
+              {models.length > 0
+                ? `Rodando local com ${models.length} modelo${models.length > 1 ? "s" : ""} via Ollama. Nada sai da sua máquina.`
+                : "Nenhum modelo local encontrado. Rode `ollama pull qwen3.5:9b` para começar."}
+            </p>
+            <div className="suggestions">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} type="button" className="suggestion" onClick={() => void send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="messages-inner">
+            {active.messages.map((message, index) => (
+              <article
+                key={`${active.id}-${index}`}
+                className={`msg ${message.role === "user" ? "msg-user" : "msg-assistant"}`}
+              >
+                <span className="msg-role">{message.role === "user" ? "você" : agent?.name ?? "zahrel"}</span>
+                <div
+                  className={`msg-body${
+                    busy && index === active.messages.length - 1 && message.role === "assistant" && message.content
+                      ? " is-streaming"
+                      : ""
+                  }`}
+                >
+                  {message.role === "user" ? message.content : <Markdown content={message.content} />}
+                </div>
+              </article>
+            ))}
+
+            {error && (
+              <div className="banner" role="alert">
+                <div>
+                  <strong>Falha na geração</strong>
+                  {error}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="composer-wrap">
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(input);
+          }}
+        >
+          <textarea
+            ref={inputRef}
+            value={input}
+            placeholder="Escreva sua mensagem…"
+            rows={1}
+            onChange={(e) => {
+              setInput(e.target.value);
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 220)}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send(input);
+              }
+            }}
+          />
+          <div className="composer-actions">
+            <span className="tag">{model}</span>
+            {caminhoOn && <span className="tag tag-amber">modo caminho</span>}
+            <span className="composer-hint">Enter envia · Shift+Enter quebra linha</span>
+            {busy ? (
+              <button type="button" className="btn" onClick={() => void stop()}>
+                parar
+              </button>
+            ) : (
+              <button type="submit" className="send" disabled={!input.trim()} aria-label="Enviar">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M4 12h15M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

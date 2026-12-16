@@ -1,0 +1,95 @@
+# Arquitetura — ZAHREL
+
+## Princípio
+
+Uma regra decide quase tudo: **o núcleo é Rust, a interface é descartável**.
+
+Se a UI precisar ser reescrita amanhã, os agentes, skills, histórico e provedores continuam intactos. Por isso nada de lógica de negócio em TSX.
+
+## Camadas
+
+```
+┌─────────────────────────────────────────────┐
+│  UI (React + TS + CSS)                      │
+│  features/chat · agents · skills · settings │
+└──────────────────┬──────────────────────────┘
+                   │ invoke() / Channel (IPC tipado)
+┌──────────────────▼──────────────────────────┐
+│  Núcleo Rust (Tauri)                        │
+│  commands · ollama · persona · skills       │
+└──────────────────┬──────────────────────────┘
+                   │ HTTP 127.0.0.1:11434
+┌──────────────────▼──────────────────────────┐
+│  Ollama (modelos locais)                    │
+└─────────────────────────────────────────────┘
+```
+
+## Contrato IPC
+
+| Comando | Entrada | Saída |
+|---|---|---|
+| `app_status` | — | `{ version, ollamaBase, reachable, skillsRoot }` |
+| `list_models` | — | `OllamaModel[]` |
+| `list_agents` | — | `AgentPreset[]` |
+| `list_skills` | — | `SkillSummary[]` |
+| `chat_stream` | `ChatRequest` + `Channel<StreamEvent>` | `()` |
+| `cancel_generation` | — | `()` |
+
+`StreamEvent` é uma união discriminada por `type`: `start`, `token`, `done`, `error`.
+
+O nome dos campos viaja em camelCase do Rust para o TS; o `serde(rename_all = "camelCase")` garante isso nas structs de status, e a enum usa `tag = "type"`.
+
+### Por que Channel e não evento global
+
+`Channel` pertence à invocação: quando a janela fecha ou o componente desmonta, o canal morre junto. Um `emit` global vazaria tokens de uma conversa para outra.
+
+## Streaming
+
+1. UI chama `chat_stream` com modelo, histórico e system prompt.
+2. Rust abre `POST /api/chat` com `stream: true`.
+3. O corpo chega como NDJSON (`{"message":{"content":"..."},"done":false}`).
+4. O provider acumula no buffer, corta por `\n`, desserializa linha a linha e emite `token`.
+5. `done: true` fecha com contagem de tokens e tempo.
+6. `cancel_generation` levanta um `AtomicBool` lido dentro do loop — a resposta para no próximo chunk.
+
+Buffer é essencial: um chunk TCP pode cortar uma linha JSON no meio. Parsear chunk por chunk perde token.
+
+## Skills
+
+`skills/<nome>/SKILL.md` com front-matter mínimo:
+
+```yaml
+---
+name: explicar-codigo
+description: Explica um trecho em camadas.
+---
+```
+
+O leitor aceita `---` na primeira linha não vazia, lê até 40 linhas e para no `---` de fechamento. Sem front-matter, cai no nome da pasta e descrição vazia — skill quebrada não derruba o app.
+
+Ordem de resolução da pasta: `skills/` ao lado do executável (build) e, em desenvolvimento, a raiz do projeto.
+
+## Persona
+
+`persona.rs` concentra a identidade:
+
+- `BASE` — honestidade, incerteza explícita, recusa a pedido que machuca, sem proselitismo em tarefa técnica.
+- `CAMINHO` — anexado só quando o agente é o preset `caminho` ou o toggle está ligado.
+
+Agentes são presets imutáveis nesta etapa. Na etapa 2 viram arquivos `agents/*.toml` editáveis.
+
+## Decisões e consequências
+
+| Decisão | Ganho | Custo |
+|---|---|---|
+| Tauri em vez de Electron | instalador ~20x menor, Rust no núcleo | depende de WebView2 (padrão no Win 10/11) |
+| CSS puro com tokens | zero dependência de UI, controle total | componentes base precisam ser escritos |
+| Ollama como provedor principal | roda offline, sem chave | exige modelo baixado e RAM |
+| JSON em localStorage (etapa 1) | zero migração, rápido de iterar | sem busca, limite de quota |
+| Skills em Markdown | portável entre ferramentas | sem sandbox: skill é instrução, não código |
+
+## Riscos conhecidos
+
+- **Toolchain GNU**: a máquina tem Rust `stable-x86_64-pc-windows-gnu` sem MSVC. Se o link do Tauri falhar, instalar Visual Studio Build Tools e trocar para o toolchain `msvc`.
+- **Modelo pequeno alucina**: a persona manda admitir incerteza, mas modelo 4B ainda inventa. Não use saída do ZAHREL como fonte única em decisão crítica.
+- **WebView2 ausente** em Windows antigo: instalar o runtime.

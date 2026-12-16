@@ -1,0 +1,90 @@
+import type { JSX } from "react";
+import type { AppStatus } from "../lib/types";
+
+export type View = "chat" | "agents" | "skills" | "settings";
+
+const ICONS: Record<View, JSX.Element> = {
+  chat: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M4 5.5h16v11H9l-5 4z" strokeLinejoin="round" />
+    </svg>
+  ),
+  agents: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="12" cy="8" r="3.2" />
+      <path d="M5.5 19.5c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5" strokeLinecap="round" />
+    </svg>
+  ),
+  skills: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M12 3.5 14.6 9l6 .8-4.4 4.2 1.1 5.9L12 17.1 6.7 19.9l1.1-5.9L3.4 9.8l6-.8z" strokeLinejoin="round" />
+    </svg>
+  ),
+  settings: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18" strokeLinecap="round" />
+    </svg>
+  ),
+};
+
+const LABELS: Record<View, string> = {
+  chat: "Conversa",
+  agents: "Agentes",
+  skills: "Skills",
+  settings: "Ajustes",
+};
+
+export function Sidebar({
+  view,
+  onChange,
+  status,
+}: {
+  view: View;
+  onChange: (view: View) => void;
+  status: AppStatus | null;
+}) {
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <div className="brand-mark" aria-hidden="true">
+          Z
+        </div>
+        <div>
+          <div className="brand-name">ZAHREL</div>
+          <span className="brand-sub">hub local</span>
+        </div>
+      </div>
+
+      <nav className="nav" aria-label="Navegação principal">
+        {(Object.keys(LABELS) as View[]).map((item) => (
+          <button
+            key={item}
+            type="button"
+            className="nav-item"
+            aria-current={view === item ? "page" : undefined}
+            onClick={() => onChange(item)}
+          >
+            {ICONS[item]}
+            {LABELS[item]}
+          </button>
+        ))}
+      </nav>
+
+      <div className="sidebar-spacer" />
+
+      <div className="status-card">
+        <div className="status-row">
+          <span className="dot" data-state={status?.reachable ? "ok" : "off"} />
+          <span>{status?.reachable ? "Ollama conectado" : "Ollama offline"}</span>
+        </div>
+        <div className="status-row mono" style={{ fontSize: "0.6875rem", opacity: 0.7 }}>
+          {status?.ollamaBase ?? "127.0.0.1:11434"}
+        </div>
+        <div className="status-row" style={{ opacity: 0.6 }}>
+          v{status?.version ?? "0.1.0"}
+        </div>
+      </div>
+    </aside>
+  );
+}
