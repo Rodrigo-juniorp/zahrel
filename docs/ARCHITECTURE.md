@@ -88,6 +88,42 @@ Ordem de resolução da pasta: `skills/` ao lado do executável (build) e, em de
 
 Agentes são presets imutáveis nesta etapa. Na etapa 2 viram arquivos `agents/*.toml` editáveis.
 
+## Camada visual
+
+Nada aqui guarda estado de negócio: é apresentação sobre o mesmo núcleo.
+
+### Orbe neural (`src/lib/orb/`)
+
+`orb.ts` é um renderer WebGL2 portado do OpenUltron (Apache 2.0, ver `NOTICE`), reescrito para a rampa amarela da marca. Ele desenha uma nuvem de grãos que se deforma, uma teia de sinapses que dispara e um brilho composto em duas passadas de desfoque:
+
+1. um único render target float (`RGBA16F`) acumula grãos, poeira, brasas e sinapses;
+2. meia resolução para o brilho médio, um quarto para o halo largo;
+3. o composite mapeia a intensidade pela rampa (`preto → âmbar → #FDC104 → branco quente`) e soma borda, energia e anéis de choque.
+
+Três decisões que economizam trabalho:
+
+- **Sem `uHue`.** A referência girava a matiz num shader; a marca tem uma cor só, então a rampa é constante.
+- **36.000 grãos, não 96.000.** A sidebar usa ~190 px; a densidade da referência foi feita para 1080 px e o ganho é compensado por `uGain`, então a luz total não muda.
+- **Sem WebGL2, esfera em CSS.** `NeuralOrb.create()` sonda um canvas descartável antes: um canvas mantém o primeiro tipo de contexto que entrega, então falhar no canvas real travaria o fallback.
+
+Custo medido com `gl.finish()`: **0,69 ms por quadro** a 368×368 (4% do orçamento de 60 fps).
+
+O movimento respeita `prefers-reduced-motion` (desenha só na troca de fase) e não desenha nada com `document.hidden`.
+
+### Fase do orbe
+
+`src/lib/orb/signal.ts` é um store externo mínimo (`useSyncExternalStore`). O chat publica `thinking`/`speaking`/`error`/`idle`; a sidebar só lê. Sem isso, a fase teria que atravessar toda a árvore como prop, e o chat re-renderizaria a cada troca.
+
+A fase também vai para `data-phase` no `.orb` — é o que os testes no navegador checam, em vez de adivinhar por pixel.
+
+### Paleta de comandos
+
+`CommandPalette.tsx` recebe a lista de ações pronta do `App` e não conhece sessão, modelo nem agente. Busca sem acento e sem caixa (`normalize("NFD")`), navegação por setas/Home/End, `aria-activedescendant` e foco devolvido ao elemento anterior ao fechar.
+
+### Layout da sidebar
+
+A linha do grid `.app` precisa de `grid-template-rows: minmax(0, 1fr)`: sem isso a linha cresce com o conteúdo do chat e empurra a marca e o orbe para fora da tela em janelas baixas. Dentro da sidebar, só `.sidebar-scroll` rola — marca e cartão de status ficam presos.
+
 ## Decisões e consequências
 
 | Decisão | Ganho | Custo |
@@ -97,6 +133,8 @@ Agentes são presets imutáveis nesta etapa. Na etapa 2 viram arquivos `agents/*
 | Ollama como provedor principal | roda offline, sem chave | exige modelo baixado e RAM |
 | JSON em localStorage (etapa 1) | zero migração, rápido de iterar | sem busca, limite de quota |
 | Skills em Markdown | portável entre ferramentas | sem sandbox: skill é instrução, não código |
+| Orbe em WebGL2 puro | identidade visual sem dependência e a 0,7 ms/quadro | exige WebGL2 e render target float; há fallback em CSS |
+| Paleta de comandos sem lib | zero dependência, controle de teclado e a11y | precisou ser escrita (lista, foco, filtro) |
 
 ## Riscos conhecidos
 

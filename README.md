@@ -36,14 +36,16 @@ ZAHREL/
     persona.rs      identidade, valores e presets de agente
     skills.rs       leitor de SKILL.md
   src/
-    App.tsx         navegação
+    App.tsx         navegação e paleta de comandos
     features/       chat, agents, skills, settings
-    components/     Sidebar, Markdown
+    components/     Sidebar, Orb, CommandPalette, Markdown
     lib/            api (IPC + fallback web), sessões, tipos
+    lib/orb/        renderer WebGL2 e estados do orbe
     styles/         tokens.css, app.css
   skills/           repositório de skills em Markdown
   scripts/          doctor.ps1, dev.ps1
   docs/             ARCHITECTURE.md, ROADMAP.md
+  NOTICE            atribuição de código derivado (OpenUltron, Apache 2.0)
 ```
 
 ## Rodar
@@ -94,7 +96,7 @@ description: Revisa código com foco em entrada não confiável e segredos.
 
 ## Estado atual
 
-Funciona: conversa com streaming via Ollama, seleção de modelo e agente, Modo Caminho, leitura de skills da pasta `skills/`, histórico local.
+Funciona: conversa com streaming via Ollama, seleção de modelo e agente, Modo Caminho, leitura de skills da pasta `skills/`, histórico local, orbe neural que reage ao estado da conversa e paleta de comandos (`Ctrl+K`).
 
 Ainda não existe: criação de agente pela interface, ferramentas de agente (arquivo, shell, web), SQLite, importação de skill por URL, assinatura de skill.
 
@@ -102,4 +104,4 @@ Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) e [docs/ROADMAP.md](doc
 
 ## Licença
 
-MIT.
+MIT. O renderer do orbe é derivado do OpenUltron sob Apache 2.0 — a atribuição está em [NOTICE](NOTICE).

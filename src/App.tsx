@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CommandPalette, type Command } from "./components/CommandPalette";
 import { Sidebar, type View } from "./components/Sidebar";
 import { AgentsView } from "./features/agents/AgentsView";
 import { ChatView } from "./features/chat/ChatView";
@@ -17,6 +18,7 @@ export default function App() {
   const [models, setModels] = useState<OllamaModel[]>([]);
   const [agents, setAgents] = useState<AgentPreset[]>([]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const [nextStatus, nextAgents] = await Promise.all([
@@ -38,16 +40,82 @@ export default function App() {
     void refresh();
   }, [refresh]);
 
-  function useAgent(agentId: string) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const model = sessionsApi.active?.model ?? models[0]?.name ?? FALLBACK_MODEL;
+  const agentId = sessionsApi.active?.agentId ?? "zahrel";
+  const agent = agents.find((a) => a.id === agentId);
+  const caminhoOn = agent?.caminho ?? false;
+
+  function useAgent(nextAgentId: string) {
     const active = sessionsApi.active;
-    if (active) sessionsApi.update(active.id, { agentId });
-    else sessionsApi.create(models[0]?.name ?? FALLBACK_MODEL, agentId);
+    if (active) sessionsApi.update(active.id, { agentId: nextAgentId });
+    else sessionsApi.create(model, nextAgentId);
     setView("chat");
   }
 
+  function useModel(nextModel: string) {
+    const active = sessionsApi.active;
+    if (active) sessionsApi.update(active.id, { model: nextModel });
+    else sessionsApi.create(nextModel, agentId);
+    setView("chat");
+  }
+
+  function novaConversa() {
+    sessionsApi.create(model, agentId);
+    setView("chat");
+  }
+
+  const commands: Command[] = [
+    { id: "nova", group: "Ações", label: "Nova conversa", hint: "+", run: novaConversa },
+    {
+      id: "caminho",
+      group: "Ações",
+      label: caminhoOn ? "Desligar Modo Caminho" : "Ligar Modo Caminho",
+      keywords: "biblia devocional reflexao fe",
+      run: () => useAgent(caminhoOn ? "zahrel" : "caminho"),
+    },
+    ...(["chat", "agents", "skills", "settings"] as View[]).map((target) => ({
+      id: `ir-${target}`,
+      group: "Navegar",
+      label: `Ir para ${LABELS[target]}`,
+      run: () => setView(target),
+    })),
+    ...models.map((m) => ({
+      id: `modelo-${m.name}`,
+      group: "Modelos",
+      label: m.name,
+      keywords: "modelo usar trocar",
+      hint: m.name === model ? "em uso" : undefined,
+      run: () => useModel(m.name),
+    })),
+    ...agents.map((a) => ({
+      id: `agente-${a.id}`,
+      group: "Agentes",
+      label: a.name,
+      keywords: `agente usar ${a.description}`,
+      hint: a.id === agentId ? "em uso" : undefined,
+      run: () => useAgent(a.id),
+    })),
+  ];
+
   return (
     <div className="app">
-      <Sidebar view={view} onChange={setView} status={status} />
+      <Sidebar
+        view={view}
+        onChange={setView}
+        status={status}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
 
       <main className="main">
         {view === "chat" && (
@@ -68,6 +136,8 @@ export default function App() {
         )}
       </main>
 
+      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
+
       {!isTauri && view === "chat" && (
         <div className="sr-only" aria-live="polite">
           Modo navegador: falando direto com o Ollama local.
@@ -76,3 +146,10 @@ export default function App() {
     </div>
   );
 }
+
+const LABELS: Record<View, string> = {
+  chat: "Conversa",
+  agents: "Agentes",
+  skills: "Skills",
+  settings: "Ajustes",
+};

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/Markdown";
 import { cancelGeneration, chatStream } from "../../lib/api";
+import { ERROR_MS } from "../../lib/orb/params";
+import { setOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
 import type { AgentPreset, ChatMessage, OllamaModel } from "../../lib/types";
 
@@ -51,6 +53,15 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
     setBusy(true);
     setError(null);
     setInput("");
+    setOrbPhase("thinking");
+
+    let failed = false;
+    const fail = (message: string) => {
+      failed = true;
+      setError(message);
+      setOrbPhase("error");
+      window.setTimeout(() => setOrbPhase("idle"), ERROR_MS);
+    };
 
     const current = active ?? create(model, agentId);
     const sessionId = current.id;
@@ -68,22 +79,21 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
             if (event.thinking) {
               patchLast(sessionId, (m) => ({ ...m, thinking: (m.thinking ?? "") + event.text }));
             } else {
+              setOrbPhase("speaking");
               patchLast(sessionId, (m) => ({ ...m, content: m.content + event.text }));
             }
           } else if (event.type === "error") {
-            setError(event.message);
+            fail(event.message);
           }
         },
       );
     } catch (err) {
-      setError((err as Error).message);
+      fail((err as Error).message);
     } finally {
       setBusy(false);
-      patchLast(sessionId, (m) =>
-        m.content.trim().length === 0 && !(m.thinking ?? "").trim()
-          ? { ...m, content: "_sem resposta do modelo_" }
-          : m,
-      );
+      if (!failed) setOrbPhase("idle");
+      // resposta vazia não recebe texto falso no histórico: a bolha mostra
+      // "sem resposta do modelo" na renderização (msg-empty)
       inputRef.current?.focus();
     }
   }
@@ -91,6 +101,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   async function stop() {
     await cancelGeneration();
     setBusy(false);
+    setOrbPhase("idle");
   }
 
   function selectModel(next: string) {
@@ -211,7 +222,15 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
                       busy && isLast && message.role === "assistant" && message.content ? " is-streaming" : ""
                     }`}
                   >
-                    {message.role === "user" ? message.content : <Markdown content={message.content} />}
+                    {message.role === "user" ? (
+                      message.content
+                    ) : message.content.trim() ? (
+                      <Markdown content={message.content} />
+                    ) : busy && isLast ? null : (
+                      // sessão salva sem a resposta (geração interrompida, modelo
+                      // que só devolveu raciocínio): não deixar um vazio mudo
+                      <span className="msg-empty">sem resposta do modelo</span>
+                    )}
                   </div>
                 </article>
               );

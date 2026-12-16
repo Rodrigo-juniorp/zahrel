@@ -1,5 +1,8 @@
 import type { JSX } from "react";
+import logo from "../assets/zahrel-mark.png";
+import { useOrbPhase } from "../lib/orb/signal";
 import type { AppStatus } from "../lib/types";
+import { Orb } from "./Orb";
 
 export type View = "chat" | "agents" | "skills" | "settings";
 
@@ -39,39 +42,60 @@ export function Sidebar({
   view,
   onChange,
   status,
+  onOpenPalette,
 }: {
   view: View;
   onChange: (view: View) => void;
   status: AppStatus | null;
+  onOpenPalette: () => void;
 }) {
+  const phase = useOrbPhase();
+
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">
-          Z
-        </div>
+        <img
+          className="brand-logo"
+          src={logo}
+          alt=""
+          width={36}
+          height={36}
+          aria-hidden="true"
+        />
         <div>
           <div className="brand-name">ZAHREL</div>
           <span className="brand-sub">hub local</span>
         </div>
       </div>
 
-      <nav className="nav" aria-label="Navegação principal">
-        {(Object.keys(LABELS) as View[]).map((item) => (
-          <button
-            key={item}
-            type="button"
-            className="nav-item"
-            aria-current={view === item ? "page" : undefined}
-            onClick={() => onChange(item)}
-          >
-            {ICONS[item]}
-            {LABELS[item]}
-          </button>
-        ))}
-      </nav>
+      {/* só esta parte rola: a marca e o status ficam sempre à vista */}
+      <div className="sidebar-scroll">
+        <Orb phase={phase} />
 
-      <div className="sidebar-spacer" />
+        <button type="button" className="sidebar-search" onClick={onOpenPalette}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4 4" strokeLinecap="round" />
+          </svg>
+          <span>Buscar</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+
+        <nav className="nav" aria-label="Navegação principal">
+          {(Object.keys(LABELS) as View[]).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className="nav-item"
+              aria-current={view === item ? "page" : undefined}
+              onClick={() => onChange(item)}
+            >
+              {ICONS[item]}
+              {LABELS[item]}
+            </button>
+          ))}
+        </nav>
+      </div>
 
       <div className="status-card">
         <div className="status-row">

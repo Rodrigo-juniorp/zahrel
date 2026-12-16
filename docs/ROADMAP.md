@@ -13,7 +13,9 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 - [x] Leitor de `SKILL.md`
 - [x] Histórico local em localStorage
 - [x] Validar build com toolchain GNU (`cargo build` + janela abrindo)
-- [ ] Ícone e instalador
+- [x] Ícone e instalador
+- [x] Orbe neural em WebGL2 reagindo ao estado do chat
+- [x] Paleta de comandos (Ctrl+K)
 
 ## Etapa 2 — Agentes editáveis
 
@@ -46,7 +48,7 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 
 ## Etapa 6 — Acabamento
 
-- [ ] Atalhos globais e command palette
+- [ ] Atalhos globais
 - [ ] Tema claro
 - [ ] Acessibilidade: foco, contraste, leitor de tela
 - [ ] Assinatura do instalador
