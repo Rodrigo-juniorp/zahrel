@@ -4,7 +4,7 @@ import { cancelGeneration, chatStream } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase, useOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
-import type { AgentPreset, AppStatus, ChatMessage, OllamaModel } from "../../lib/types";
+import type { AgentPreset, AppStatus, ChatMessage, OllamaModel, Session } from "../../lib/types";
 
 /**
  * Tela Núcleo — HUD adaptado do modo de voz do OpenUltron (Apache 2.0, ver
@@ -46,15 +46,18 @@ function loadFolded(): Record<string, boolean> {
 }
 
 export function NucleoView({ sessions, models, agents, fallbackModel, status, skillsCount }: NucleoProps) {
-  const { active, create, appendMessage, patchLast, renameSession, exportSession, importSession, searchMessages } = sessions;
+  const { active, create, appendMessage, patchLast } = sessions;
   const phase = useOrbPhase();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [folded, setFolded] = useState<Record<string, boolean>>(loadFolded);
-  const [conversaSelecionada, setConversaSelecionada] = useState<string | null>(null);
-  const [listaConversas, setListaConversas] = useState<Session[]>(() => sessions.sessions ?? sessions.active ? [sessions.active] : []);
+  const [listaConversas, setListaConversas] = useState<Session[]>(() => {
+    const base = sessions.sessions ?? [];
+    if (sessions.active) base.push(sessions.active);
+    return base;
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 

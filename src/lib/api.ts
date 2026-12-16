@@ -1,6 +1,7 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+﻿import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AgentPreset,
+  AIProvider,
   AppStatus,
   ChatRequest,
   OllamaModel,
@@ -68,7 +69,7 @@ export async function respondToolApproval(id: string, approved: boolean): Promis
   return invoke<boolean>("respond_tool_approval", { id, approved });
 }
 
-/** Lista de tools (skills) disponíveis globalmente, lidas da pasta skills/ */
+/** Lista de tools (skills) disponíveis globalmente, lidas da pasta skills/. */
 export async function listToolsGlobais(): Promise<SkillSummary[]> {
   if (isTauri) {
     return invoke<SkillSummary[]>("list_tools_globais");
@@ -178,7 +179,7 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
   }
 }
 
-/** SpeechSynthesis do navegador para ler texto em voz alta */
+/** SpeechSynthesis do navegador para ler texto em voz alta. */
 export async function speakText(text: string, lang: string = "pt-BR"): Promise<void> {
   if (typeof window === "undefined") return;
 
@@ -200,7 +201,28 @@ export async function speakText(text: string, lang: string = "pt-BR"): Promise<v
   }
 }
 
-/** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário) */
+function devAgents(): AgentPreset[] {
+  return [
+    {
+      id: "zahrel",
+      name: "ZAHREL",
+      description: "Assistente base, direto e honesto.",
+      system: "Você é ZAHREL, um assistente técnico local. Responda em português do Brasil.",
+      modulo: "standard",
+      caminho: false,
+      tools: [],
+      habilidades: [],
+      provider: "ollama",
+    },
+  ];
+}
+
+/** Fallback de desenvolvimento: sem acesso ao filesystem, retorna lista vazia. */
+function devToolsGlobais(): SkillSummary[] {
+  return [];
+}
+
+/** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário). */
 export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   {
     id: "ollama-local",
@@ -232,7 +254,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
 ];
 
-/** Lista todos os provedores configurados (Tauri + fallback web) */
+/** Lista todos os provedores configurados (Tauri + fallback web). */
 export async function listProviders(): Promise<ProviderConfig[]> {
   if (isTauri) {
     return invoke<ProviderConfig[]>("list_providers");
@@ -246,7 +268,7 @@ export async function setProviderEnabled(id: string, enabled: boolean): Promise<
   return invoke<boolean>("set_provider_enabled", { id, enabled });
 }
 
-/** Streaming de chat com provedor externo (OpenAI, Anthropic, Google) */
+/** Streaming de chat com provedor externo (OpenAI, Anthropic, Google). */
 export async function chatStreamWithProvider(
   request: ChatRequest,
   onEvent: (event: StreamEvent) => void,
@@ -349,50 +371,3 @@ export async function chatStreamWithProvider(
     onEvent({ type: "error", message: `${provider} inacessível: ${(error as Error).message}` });
   }
 }
-
-function devAgents(): AgentPreset[] {
-  return [
-    {
-      id: "zahrel",
-      name: "ZAHREL",
-      description: "Assistente base, direto e honesto.",
-      system: "Você é ZAHREL, um assistente técnico local. Responda em português do Brasil.",
-      modulo: "standard",
-      caminho: false,
-      tools: [],
-      habilidades: [],
-    },
-  ];
-}
-
-/** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário) */
-export const DEFAULT_PROVIDERS: ProviderConfig[] = [
-  {
-    id: "ollama-local",
-    name: "Ollama Local",
-    provider: "ollama",
-    enabled: true,
-    models: ["qwen3.5:9b", "llama2", "mistral"],
-  },
-  {
-    id: "openai",
-    name: "OpenAI",
-    provider: "openai",
-    enabled: false, // usuário deve inserir API key
-    models: ["gpt-4o", "gpt-4", "gpt-3.5-turbo"],
-  },
-  {
-    id: "anthropic",
-    name: "Anthropic Claude",
-    provider: "anthropic",
-    enabled: false,
-    models: ["claude-3-5-sonnet-20240620", "claude-3-opus-20240229"],
-  },
-  {
-    id: "google",
-    name: "Google Gemini",
-    provider: "google",
-    enabled: false,
-    models: ["gemini-1.5-flash", "gemini-1.5-pro"],
-  },
-];

@@ -103,9 +103,11 @@ export function useSessions() {
   }, []);
 
   const update = useCallback((id: string, patch: Partial<Session>) => {
-    setSessions((prev =>
-      prev.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: Date.now() } : s)),
-    ));
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === id ? { ...s, ...patch, updatedAt: Date.now() } : s,
+      ),
+    );
   }, []);
 
   const remove = useCallback((id: string) => {

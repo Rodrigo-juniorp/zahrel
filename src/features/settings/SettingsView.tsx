@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { AppStatus, OllamaModel, VoiceConfig, VoicePermission } from "../../lib/types";
+import type { AppStatus, OllamaModel, VoiceConfig } from "../../lib/types";
 
 function gb(size?: number): string {
   if (!size) return "—";
@@ -10,12 +10,10 @@ export function SettingsView({
   status,
   models,
   onRefresh,
-  onClearSessions,
 }: {
   status: AppStatus | null;
   models: OllamaModel[];
   onRefresh: () => void;
-  onClearSessions: () => void;
 }) {
   const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
     enabled: false,
@@ -34,6 +32,23 @@ export function SettingsView({
     google: { enabled: false, apiKey: undefined },
   });
 
+  /** Testar microfone: pede acesso e para a stream imediatamente */
+  const testMicrophone = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      alert("Microfone não disponível neste navegador.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      setVoiceConfig((prev) => ({ ...prev, permission: "granted" }));
+      alert("Microfone acessado com sucesso.");
+    } catch {
+      setVoiceConfig((prev) => ({ ...prev, permission: "denied" }));
+      alert("Microfone não acessado (permissão negada).");
+    }
+  };
+
   /** Testar conexões dos provedores configurados */
   const testApiConnections = () => {
     const enabled = Object.values(providerConfigs).some((p) => p.enabled && p.apiKey);
@@ -42,8 +57,6 @@ export function SettingsView({
       return;
     }
     alert("Teste de conexão iniciado. Verifique o console para logs.");
-    // Aqui poderia chamar funções para testar as chaves, mas por segurança
-    // apenas mostramos uma mensagem informativa
   };
 
   /** Salvar configurações no localStorage (com aviso de segurança) */
@@ -56,7 +69,7 @@ export function SettingsView({
       };
       localStorage.setItem("zahrel.settings.v2", JSON.stringify(data));
       alert("Configurações salvas localmente. Aviso: chaves de API são salvas no navegador e podem ser vistas por qualquer pessoa que acessar o computador.");
-    } catch (e) {
+    } catch {
       alert("Erro ao salvar: quota do localStorage excedida.");
     }
   };
@@ -189,9 +202,7 @@ export function SettingsView({
               <label>Idioma</label>
               <select
                 value={voiceConfig.language}
-                onChange={(e) =>
-                  setVoiceConfig((prev) => ({ ...prev, language: e.target.value }))
-                }
+                onChange={(e) => setVoiceConfig((prev) => ({ ...prev, language: e.target.value }))}
                 aria-label="Idioma de reconhecimento de voz"
                 style={{ marginLeft: 8, marginTop: 4 }}
               >
@@ -207,9 +218,7 @@ export function SettingsView({
                 <input
                   type="checkbox"
                   checked={voiceConfig.continuous}
-                  onChange={(e) =>
-                    setVoiceConfig((prev) => ({ ...prev, continuous: e.target.checked }))
-                  }
+                  onChange={(e) => setVoiceConfig((prev) => ({ ...prev, continuous: e.target.checked }))}
                   aria-label="Ouvir continuamente"
                 />
                 Ouvir continuamente (fique falando e a IA processa em tempo real)
@@ -252,33 +261,36 @@ export function SettingsView({
                     type="checkbox"
                     checked={providerConfigs.openai.enabled}
                     onChange={(e) =>
-                      setProviderConfigs((prev) =>
-                        ({ ...prev, openai: { ...prev.openai, enabled: e.target.checked } })
-                      )}
-                    />
-                    OpenAI
-                  </label>
-                  <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                    {providerConfigs.openai.enabled ? "Ligado" : "Desligado"}
-                  </span>
-                </div>
-                {providerConfigs.openai.enabled && (
-                  <div style={{ marginTop: 4 }}>
-                    <label>Chave API OpenAI</label>
-                    <input
-                      type="password"
-                      value={providerConfigs.openai.apiKey ?? ""}
-                      onChange={(e) =>
-                        setProviderConfigs((prev) =>
-                          ({ ...prev, openai: { ...prev.openai, apiKey: e.target.value } })
-                        )}
-                      />
-                    <small style={{ fontSize: "0.75rem", color: "var(--muted-color)" }}>
-                      (sk-live-... ou sk-proj-...)
-                    </small>
-                  </div>
-                )}
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        openai: { ...prev.openai, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                  OpenAI
+                </label>
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
+                  {providerConfigs.openai.enabled ? "Ligado" : "Desligado"}
+                </span>
               </div>
+              {providerConfigs.openai.enabled && (
+                <div style={{ marginTop: 4, marginBottom: 8 }}>
+                  <label>Chave API OpenAI</label>
+                  <input
+                    type="password"
+                    value={providerConfigs.openai.apiKey ?? ""}
+                    onChange={(e) =>
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        openai: { ...prev.openai, apiKey: e.target.value },
+                      }))
+                    }
+                  />
+                  <small style={{ fontSize: "0.75rem", color: "var(--muted-color)" }}>
+                    (sk-live-... ou sk-proj-...)
+                  </small>
+                </div>
+              )}
 
               <div style={{ marginBottom: 8 }}>
                 <label>
@@ -286,92 +298,98 @@ export function SettingsView({
                     type="checkbox"
                     checked={providerConfigs.anthropic.enabled}
                     onChange={(e) =>
-                      setProviderConfigs((prev) =>
-                        ({ ...prev, anthropic: { ...prev.anthropic, enabled: e.target.checked } })
-                      )}
-                    />
-                    Anthropic Claude
-                  </label>
-                  <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                    {providerConfigs.anthropic.enabled ? "Ligado" : "Desligado"}
-                  </span>
-                </div>
-                {providerConfigs.anthropic.enabled && (
-                  <div style={{ marginTop: 4 }}>
-                    <label>Chave API Anthropic</label>
-                    <input
-                      type="password"
-                      value={providerConfigs.anthropic.apiKey ?? ""}
-                      onChange={(e) =>
-                        setProviderConfigs((prev) =>
-                          ({ ...prev, anthropic: { ...prev.anthropic, apiKey: e.target.value } })
-                        )}
-                      />
-                    </div>
-                  )}
-                }
-
-                <div style={{ marginBottom: 8 }}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={providerConfigs.google.enabled}
-                      onChange={(e) =>
-                        setProviderConfigs((prev) =>
-                          ({ ...prev, google: { ...prev.google, enabled: e.target.checked } })
-                        )}
-                    />
-                    Google Gemini
-                  </label>
-                  <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                    {providerConfigs.google.enabled ? "Ligado" : "Desligado"}
-                  </span>
-                </div>
-                {providerConfigs.google.enabled && (
-                  <div style={{ marginTop: 4 }}>
-                    <label>Chave API Google</label>
-                    <input
-                      type="password"
-                      value={providerConfigs.google.apiKey ?? ""}
-                      onChange={(e) =>
-                        setProviderConfigs((prev) =>
-                          ({ ...prev, google: { ...prev.google, apiKey: e.target.value } })
-                        )}
-                      />
-                    </div>
-                  )}
-                }
-
-                <div style={{ marginTop: 8, textAlign: "right" }}>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ marginLeft: 4 }}
-                    onClick={testApiConnections}
-                    disabled={!Object.values(providerConfigs).some((p) => p.enabled && p.apiKey)}
-                  >
-                    Testar conexões
-                  </button>
-                </div>
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        anthropic: { ...prev.anthropic, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                  Anthropic Claude
+                </label>
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
+                  {providerConfigs.anthropic.enabled ? "Ligado" : "Desligado"}
+                </span>
               </div>
+              {providerConfigs.anthropic.enabled && (
+                <div style={{ marginTop: 4, marginBottom: 8 }}>
+                  <label>Chave API Anthropic</label>
+                  <input
+                    type="password"
+                    value={providerConfigs.anthropic.apiKey ?? ""}
+                    onChange={(e) =>
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        anthropic: { ...prev.anthropic, apiKey: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              )}
+
+              <div style={{ marginBottom: 8 }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={providerConfigs.google.enabled}
+                    onChange={(e) =>
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        google: { ...prev.google, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                  Google Gemini
+                </label>
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
+                  {providerConfigs.google.enabled ? "Ligado" : "Desligado"}
+                </span>
+              </div>
+              {providerConfigs.google.enabled && (
+                <div style={{ marginTop: 4, marginBottom: 8 }}>
+                  <label>Chave API Google</label>
+                  <input
+                    type="password"
+                    value={providerConfigs.google.apiKey ?? ""}
+                    onChange={(e) =>
+                      setProviderConfigs((prev) => ({
+                        ...prev,
+                        google: { ...prev.google, apiKey: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              )}
 
               <div style={{ marginTop: 8, textAlign: "right" }}>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={salvarNoLocalStorage}
                   style={{ marginLeft: 4 }}
+                  onClick={testApiConnections}
+                  disabled={!Object.values(providerConfigs).some((p) => p.enabled && p.apiKey)}
                 >
-                  Salvar configurações
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  style={{ marginLeft: 4 }}
-                >
-                  Carregar configurações salvas
+                  Testar conexões
                 </button>
               </div>
+            </div>
+
+            <div style={{ marginTop: 8, textAlign: "right" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={salvarNoLocalStorage}
+                style={{ marginLeft: 4 }}
+              >
+                Salvar configurações
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ marginLeft: 4 }}
+                onClick={carregarDoLocalStorage}
+              >
+                Carregar configurações salvas
+              </button>
             </div>
           </section>
         </div>

@@ -5,7 +5,6 @@ import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
 import type { AgentPreset, ChatMessage, OllamaModel } from "../../lib/types";
-import { useSessions as useSessionHook } from "../../lib/sessions";
 
 interface ChatViewProps {
   sessions: ReturnType<typeof useSessions>;
@@ -22,7 +21,7 @@ const SUGGESTIONS = [
 ];
 
 export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewProps) {
-  const { active, create, appendMessage, patchLast, update, renameSession, exportSession, importSession, searchMessages } = sessions;
+  const { active, create, appendMessage, patchLast, update, renameSession, searchMessages } = sessions;
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +34,6 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   const [renameTitle, setRenameTitle] = useState("");
   const [renameOpen, setRenameOpen] = useState(false);
   const [speakEnabled, setSpeakEnabled] = useState(false);
-  const [speakLang, setSpeakLang] = useState("pt-BR");
   const [confidence, setConfidence] = useState("alta");
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -73,9 +71,9 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
 
   useEffect(() => {
     if (speakEnabled && lastContent && !busy) {
-      void speakText(lastContent, speakLang);
+      void speakText(lastContent, "pt-BR");
     }
-  }, [speakEnabled, lastContent, speakLang, busy]);
+  }, [speakEnabled, lastContent, busy]);
 
   useEffect(() => {
     setSearchResults(
@@ -205,6 +203,10 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
           ))}
         </select>
 
+        <span className="mono" style={{ fontSize: "0.75rem", marginLeft: 8, color: "var(--muted-color)" }} title="Nível de confiança da última resposta">
+          Confiança: {confidence}
+        </span>
+
         <button
           type="button"
           className="toggle"
@@ -322,13 +324,13 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
         )}
 
         {/* Modal de renomear (simples) */}
-        {renameOpen && (
+        {renameOpen && active && (
           <div style={{ marginTop: 8, padding: 8, background: "var(--bg-card)", borderRadius: 4, border: "1px solid var(--border-color)" }}>
             <input
               type="text"
               value={renameTitle}
               onChange={(e) => setRenameTitle(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && (renameSession(active.id, e.target.value), setRenameOpen(false))}
+              onKeyDown={(e) => e.key === "Enter" && (renameSession(active.id, renameTitle), setRenameOpen(false))}
               aria-label="Novo título da conversa"
               style={{ width: "100%", padding: "4px 8px", fontSize: "0.875rem", border: "1px solid var(--border-color)", borderRadius: "4px", background: "var(--bg-input)", color: "var(--text-color)" }}
             />
