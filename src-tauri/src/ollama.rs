@@ -51,7 +51,6 @@ pub enum StreamEvent {
     Start { model: String },
     Token { text: String },
     Done { total_tokens: Option<u32>, elapsed_ms: u64 },
-    Error { message: String },
 }
 
 #[derive(Debug, Deserialize)]

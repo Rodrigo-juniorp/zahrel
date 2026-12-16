@@ -3,6 +3,9 @@ dist/
 .vite/
 *.tsbuildinfo
 
+# gerado por scripts/_env.ps1 (depende do caminho da maquina)
+.cargo/config.toml
+
 src-tauri/target/
 src-tauri/gen/
 src-tauri/target-*

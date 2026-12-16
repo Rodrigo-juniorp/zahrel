@@ -90,6 +90,8 @@ Agentes são presets imutáveis nesta etapa. Na etapa 2 viram arquivos `agents/*
 
 ## Riscos conhecidos
 
-- **Toolchain GNU**: a máquina tem Rust `stable-x86_64-pc-windows-gnu` sem MSVC. Se o link do Tauri falhar, instalar Visual Studio Build Tools e trocar para o toolchain `msvc`.
+- **Toolchain GNU no Windows**: exige MinGW no PATH, `target-dir` fora de caminho com espaço e ícone em caminho ASCII. `scripts/_env.ps1` cobre os três; o toolchain MSVC não precisa de nenhum.
+- **`crate-type = ["rlib"]`**: o template do Tauri traz `cdylib`/`staticlib` para build mobile. Em desktop o `cdylib` só atrapalha no GNU (`export ordinal too large`). Para Android/iOS, reative os dois e compile por MSVC.
 - **Modelo pequeno alucina**: a persona manda admitir incerteza, mas modelo 4B ainda inventa. Não use saída do ZAHREL como fonte única em decisão crítica.
 - **WebView2 ausente** em Windows antigo: instalar o runtime.
+- **Sem sandbox de skill**: skill é instrução em Markdown, não código executável. Se um dia houver execução de script de skill, precisa de permissão explícita e confirmação por passo.

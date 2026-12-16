@@ -52,28 +52,23 @@ Pré-requisitos: Node 22+, Rust (rustup), Ollama com pelo menos um modelo.
 
 ```powershell
 ollama pull qwen3.5:9b    # 9B, bom equilíbrio
-.\scripts\doctor.ps1      # confere o ambiente
-.\scripts\dev.ps1         # abre o app
+.\scripts\doctor.cmd      # confere o ambiente
+.\scripts\dev.cmd         # abre o app
 ```
 
 Somente UI, sem Rust: `cmd /c "npm run dev"` — nesse modo a interface fala direto com o Ollama em `127.0.0.1:11434`.
 
-Build do instalador: `cmd /c "npm run app:build"`.
+Build do instalador: `.\scripts\build.cmd`.
 
 ### Ambiente Windows (toolchain GNU)
 
-A máquina de referência usa `stable-x86_64-pc-windows-gnu`, que precisa do MinGW no `PATH`:
+A máquina de referência usa `stable-x86_64-pc-windows-gnu`. `scripts/_env.ps1` (carregado por `dev.ps1` e `build.ps1`) resolve três armadilhas de uma vez:
 
-```powershell
-# WinLibs instalado pelo winget
-$mingw = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin"
-$env:PATH = "$mingw;$env:USERPROFILE\.cargo\bin;$env:PATH"
-```
+1. **MinGW no PATH.** Sem `dlltool.exe`, qualquer proc-macro falha com `error calling dlltool`. O script adiciona o WinLibs instalado pelo winget.
+2. **`target-dir` fora do caminho do projeto.** O linker GNU monta `-Wl,<caminho>` sem aspas e quebra em `Projeto Padrão`. O script grava `.cargo/config.toml` (não versionado) apontando para `%USERPROFILE%\zahrel-build`.
+3. **Ícone do recurso Windows.** O `windres` não abre caminho com acento, então o script copia `icon.ico` para um diretório ASCII e passa a lista de ícones via `TAURI_CONFIG`.
 
-Dois detalhes que já custaram uma sessão de debug:
-
-1. `dlltool.exe` ausente do `PATH` quebra a compilação de qualquer proc-macro com `error calling dlltool`.
-2. Caminho com espaço (`Projeto Padrão`) quebra o linker GNU, que monta `-Wl,<caminho>` sem aspas. Por isso `.cargo/config.toml` aponta o `target-dir` para `C:/Users/rsant/zahrel-build`. Em outra máquina, ajuste esse caminho (ou use o toolchain MSVC).
+Em ambiente MSVC nada disso é necessário — basta remover as variáveis que o script define.
 
 ## Identidade
 

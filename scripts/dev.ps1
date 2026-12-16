@@ -1,6 +1,8 @@
 # Inicia o ZAHREL em modo desenvolvimento (Tauri + Vite)
 $ErrorActionPreference = "Stop"
-Set-Location (Split-Path $PSScriptRoot -Parent)
+. (Join-Path $PSScriptRoot "_env.ps1")
+
+Set-Location $ProjectRoot
 
 if (-not (Test-Path "node_modules")) {
   Write-Host "instalando dependencias..." -ForegroundColor Cyan
