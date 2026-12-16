@@ -273,8 +273,8 @@ vec3 colorAt(vec2 p) {
   rgb += (1.0 - exp(-eI * 0.10)) * vec3(118.0, 98.0, 34.0);
   float dist = sqrt(dot(d, d));
   rgb += (shockAt(dist, uWakeU, 1.0) + shockAt(dist, uDoneU, 1.3)) * vec3(255.0, 186.0, 48.0);
-  float haze = exp(-rr2 / 2.4);
-  rgb += vec3(24.0 * haze * (1.0 + 0.6 * uAmp + 0.8 * uHeat), 16.0 * haze * (1.0 + 0.5 * uHeat), 3.0 * haze);
+  float haze = exp(-rr2 / 0.9);
+  rgb += vec3(22.0 * haze * (1.0 + 0.6 * uAmp + 0.8 * uHeat), 15.0 * haze * (1.0 + 0.5 * uHeat), 3.0 * haze);
   return rgb;
 }
 
@@ -294,6 +294,12 @@ void main() {
   } else {
     rgb = colorAt(p);
   }
+  // O nevoeiro do orbe não zera sozinho: sem esta máscara o canvas aparece
+  // como um retângulo mais claro que o fundo da sidebar. Ela só atua nos
+  // últimos pixels antes da borda, onde não há orbe.
+  vec2 meia = uRes * 0.5;
+  float borda = min(meia.x - abs(p.x - uC.x), meia.y - abs(p.y - uC.y));
+  rgb *= smoothstep(0.0, 0.18 * uR, borda);
   vec3 c = clamp(rgb / 255.0, 0.0, 1.0);
   float a = max(c.r, max(c.g, c.b));
   o = vec4(c, a);     // pré-multiplicado: o brilho deita sobre a HUD
