@@ -31,7 +31,12 @@ struct TagsResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
+    #[serde(default)]
     pub content: String,
+    /// Modelos de raciocínio (deepseek-r1, qwen3) transmitem o "pensamento"
+    /// neste campo: `content` fica vazio até o raciocínio terminar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -49,7 +54,7 @@ pub struct ChatRequest {
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum StreamEvent {
     Start { model: String },
-    Token { text: String },
+    Token { text: String, thinking: bool },
     Done { total_tokens: Option<u32>, elapsed_ms: u64 },
 }
 
@@ -171,9 +176,23 @@ where
             };
 
             if let Some(message) = parsed.message {
-                if !message.content.is_empty() {
+                let ChatMessage {
+                    content, thinking, ..
+                } = message;
+
+                if let Some(thinking) = thinking {
+                    if !thinking.is_empty() {
+                        on_event(StreamEvent::Token {
+                            text: thinking,
+                            thinking: true,
+                        });
+                    }
+                }
+
+                if !content.is_empty() {
                     on_event(StreamEvent::Token {
-                        text: message.content,
+                        text: content,
+                        thinking: false,
                     });
                 }
             }

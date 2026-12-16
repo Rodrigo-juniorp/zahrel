@@ -7,12 +7,48 @@ function uid(): string {
   return crypto.randomUUID();
 }
 
+/**
+ * O histórico vive no localStorage, que também é escrito por versões antigas
+ * do app. Nada garante que o formato salvo seja válido: descartamos o que não
+ * for mensagem de texto em vez de quebrar a renderização.
+ */
+function sanitize(value: unknown): Session[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const session = raw as Partial<Session>;
+    if (typeof session.id !== "string") return [];
+
+    const messages = Array.isArray(session.messages)
+      ? session.messages.flatMap((message) => {
+          if (!message || typeof message !== "object") return [];
+          const { role, content } = message as Partial<ChatMessage>;
+          if (role !== "user" && role !== "assistant" && role !== "system") return [];
+          if (typeof content !== "string") return [];
+          return [{ role, content }];
+        })
+      : [];
+
+    return [
+      {
+        id: session.id,
+        title: typeof session.title === "string" ? session.title : "Nova conversa",
+        model: typeof session.model === "string" ? session.model : "",
+        agentId: typeof session.agentId === "string" ? session.agentId : "zahrel",
+        messages,
+        createdAt: typeof session.createdAt === "number" ? session.createdAt : Date.now(),
+        updatedAt: typeof session.updatedAt === "number" ? session.updatedAt : Date.now(),
+      },
+    ];
+  });
+}
+
 function read(): Session[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as Session[];
-    return Array.isArray(parsed) ? parsed : [];
+    return sanitize(JSON.parse(raw));
   } catch {
     return [];
   }
@@ -20,7 +56,12 @@ function read(): Session[] {
 
 function write(sessions: Session[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+    // O raciocínio dos modelos é longo e não precisa sobreviver ao reload.
+    const lean = sessions.map((session) => ({
+      ...session,
+      messages: session.messages.map((message) => ({ role: message.role, content: message.content })),
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lean));
   } catch {
     // quota cheia: mantemos só em memória
   }
@@ -89,14 +130,14 @@ export function useSessions() {
     );
   }, []);
 
-  const patchLast = useCallback((id: string, patch: (content: string) => string) => {
+  const patchLast = useCallback((id: string, patch: (message: ChatMessage) => ChatMessage) => {
     setSessions((prev) =>
       prev.map((s) => {
         if (s.id !== id) return s;
         const messages = [...s.messages];
         const last = messages[messages.length - 1];
         if (!last) return s;
-        messages[messages.length - 1] = { ...last, content: patch(last.content) };
+        messages[messages.length - 1] = patch(last);
         return { ...s, messages, updatedAt: Date.now() };
       }),
     );

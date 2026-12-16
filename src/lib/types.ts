@@ -3,6 +3,8 @@ export type Role = "user" | "assistant" | "system";
 export interface ChatMessage {
   role: Role;
   content: string;
+  /** Raciocínio transmitido por modelos como deepseek-r1 e qwen3. */
+  thinking?: string;
 }
 
 export interface ChatRequest {
@@ -24,7 +26,7 @@ export interface OllamaModel {
 
 export type StreamEvent =
   | { type: "start"; model: string }
-  | { type: "token"; text: string }
+  | { type: "token"; text: string; thinking?: boolean }
   | { type: "done"; totalTokens?: number; elapsedMs: number }
   | { type: "error"; message: string };
 

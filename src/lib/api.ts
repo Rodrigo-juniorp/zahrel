@@ -128,10 +128,13 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
 
       try {
         const chunk = JSON.parse(line) as {
-          message?: { content?: string };
+          message?: { content?: string; thinking?: string };
           done?: boolean;
           eval_count?: number;
         };
+        if (chunk.message?.thinking) {
+          onEvent({ type: "token", text: chunk.message.thinking, thinking: true });
+        }
         const text = chunk.message?.content;
         if (text) {
           tokens += 1;

@@ -35,7 +35,7 @@ Se a UI precisar ser reescrita amanhã, os agentes, skills, histórico e provedo
 | `chat_stream` | `ChatRequest` + `Channel<StreamEvent>` | `()` |
 | `cancel_generation` | — | `()` |
 
-`StreamEvent` é uma união discriminada por `type`: `start`, `token`, `done`, `error`.
+`StreamEvent` é uma união discriminada por `type`: `start`, `token`, `done`, `error`. O `token` carrega `thinking: bool` para separar raciocínio de resposta.
 
 O nome dos campos viaja em camelCase do Rust para o TS; o `serde(rename_all = "camelCase")` garante isso nas structs de status, e a enum usa `tag = "type"`.
 
@@ -53,6 +53,16 @@ O nome dos campos viaja em camelCase do Rust para o TS; o `serde(rename_all = "c
 6. `cancel_generation` levanta um `AtomicBool` lido dentro do loop — a resposta para no próximo chunk.
 
 Buffer é essencial: um chunk TCP pode cortar uma linha JSON no meio. Parsear chunk por chunk perde token.
+
+### Modelos de raciocínio
+
+`deepseek-r1` e `qwen3` transmitem o pensamento no campo `message.thinking`, e `message.content` fica **vazio** até o raciocínio terminar. Quem lê só `content` mostra uma tela parada por 20 segundos ou mais — foi o primeiro bug real encontrado em uso.
+
+Por isso o parser lê os dois campos e cada `StreamEvent::Token` diz de onde veio. Na UI, o raciocínio aparece num bloco `details` aberto enquanto o modelo pensa e recolhido assim que a resposta começa. Ele não é gravado no `localStorage`: é longo e não serve de contexto na próxima mensagem.
+
+## Persistência local (etapa 1)
+
+Sessões ficam em `localStorage`, escritas por versões anteriores do app. `read()` sanitiza tudo: mensagem cujo `content` não é `string` é descartada. Sem isso, um histórico salvo por uma versão com bug derruba a interface inteira no carregamento (aconteceu durante o desenvolvimento).
 
 ## Skills
 
@@ -92,6 +102,7 @@ Agentes são presets imutáveis nesta etapa. Na etapa 2 viram arquivos `agents/*
 
 - **Toolchain GNU no Windows**: exige MinGW no PATH, `target-dir` fora de caminho com espaço e ícone em caminho ASCII. `scripts/_env.ps1` cobre os três; o toolchain MSVC não precisa de nenhum.
 - **`crate-type = ["rlib"]`**: o template do Tauri traz `cdylib`/`staticlib` para build mobile. Em desktop o `cdylib` só atrapalha no GNU (`export ordinal too large`). Para Android/iOS, reative os dois e compile por MSVC.
+- **Aviso `.rsrc merge failure: multiple non-default manifests`**: o `ld` do MinGW acusa dois manifestos no executável (um do `tauri-build`, outro do toolchain). O app abre normalmente; ficou registrado como aviso esperado no GNU. Se um dia aparecer problema de DPI ou de elevação no Windows, é o primeiro lugar a investigar.
 - **Modelo pequeno alucina**: a persona manda admitir incerteza, mas modelo 4B ainda inventa. Não use saída do ZAHREL como fonte única em decisão crítica.
 - **WebView2 ausente** em Windows antigo: instalar o runtime.
 - **Sem sandbox de skill**: skill é instrução em Markdown, não código executável. Se um dia houver execução de script de skill, precisa de permissão explícita e confirmação por passo.

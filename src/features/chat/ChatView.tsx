@@ -31,12 +31,14 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   const agent = agents.find((a) => a.id === agentId);
   const caminhoOn = agent?.caminho ?? false;
 
-  const lastContent = active?.messages[active.messages.length - 1]?.content ?? "";
+  const lastMessage = active?.messages[active.messages.length - 1];
+  const lastContent = lastMessage?.content ?? "";
+  const lastThinking = lastMessage?.thinking ?? "";
 
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [active?.id, active?.messages.length, lastContent]);
+  }, [active?.id, active?.messages.length, lastContent, lastThinking]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -63,7 +65,11 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
         { model, messages: history, system: agent?.system, temperature: 0.7 },
         (event) => {
           if (event.type === "token") {
-            patchLast(sessionId, (content) => content + event.text);
+            if (event.thinking) {
+              patchLast(sessionId, (m) => ({ ...m, thinking: (m.thinking ?? "") + event.text }));
+            } else {
+              patchLast(sessionId, (m) => ({ ...m, content: m.content + event.text }));
+            }
           } else if (event.type === "error") {
             setError(event.message);
           }
@@ -73,7 +79,11 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
       setError((err as Error).message);
     } finally {
       setBusy(false);
-      patchLast(sessionId, (content) => (content.trim().length === 0 ? "_sem resposta do modelo_" : content));
+      patchLast(sessionId, (m) =>
+        m.content.trim().length === 0 && !(m.thinking ?? "").trim()
+          ? { ...m, content: "_sem resposta do modelo_" }
+          : m,
+      );
       inputRef.current?.focus();
     }
   }
@@ -174,23 +184,38 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
           </div>
         ) : (
           <div className="messages-inner">
-            {active.messages.map((message, index) => (
-              <article
-                key={`${active.id}-${index}`}
-                className={`msg ${message.role === "user" ? "msg-user" : "msg-assistant"}`}
-              >
-                <span className="msg-role">{message.role === "user" ? "você" : agent?.name ?? "zahrel"}</span>
-                <div
-                  className={`msg-body${
-                    busy && index === active.messages.length - 1 && message.role === "assistant" && message.content
-                      ? " is-streaming"
-                      : ""
-                  }`}
+            {active.messages.map((message, index) => {
+              const isLast = index === active.messages.length - 1;
+              const reasoning = message.thinking ?? "";
+              const thinkingLive = busy && isLast && message.content.length === 0;
+
+              return (
+                <article
+                  key={`${active.id}-${index}`}
+                  className={`msg ${message.role === "user" ? "msg-user" : "msg-assistant"}`}
                 >
-                  {message.role === "user" ? message.content : <Markdown content={message.content} />}
-                </div>
-              </article>
-            ))}
+                  <span className="msg-role">{message.role === "user" ? "você" : agent?.name ?? "zahrel"}</span>
+
+                  {message.role === "assistant" && reasoning.trim().length > 0 && (
+                    <details className="think" open={thinkingLive}>
+                      <summary>
+                        raciocínio
+                        {thinkingLive && <span className="think-live">pensando…</span>}
+                      </summary>
+                      <div className={`think-body${thinkingLive ? " is-streaming" : ""}`}>{reasoning}</div>
+                    </details>
+                  )}
+
+                  <div
+                    className={`msg-body${
+                      busy && isLast && message.role === "assistant" && message.content ? " is-streaming" : ""
+                    }`}
+                  >
+                    {message.role === "user" ? message.content : <Markdown content={message.content} />}
+                  </div>
+                </article>
+              );
+            })}
 
             {error && (
               <div className="banner" role="alert">

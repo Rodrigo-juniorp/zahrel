@@ -441,6 +441,69 @@
     color: var(--text-soft);
   }
 
+  /* Raciocínio de modelos como deepseek-r1: fica discreto, recolhido depois
+     que a resposta começa, e aberto enquanto o modelo ainda está pensando. */
+  .think {
+    border-left: 2px solid rgb(255 194 26 / 0.2);
+    padding-left: var(--sp-3);
+    max-width: 100%;
+  }
+
+  .think summary {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    font-size: 0.6875rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+
+  .think summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .think summary::before {
+    content: "▸";
+    font-size: 0.75rem;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .think[open] summary::before {
+    transform: rotate(90deg);
+  }
+
+  .think-live {
+    color: var(--amber);
+    letter-spacing: 0.06em;
+    text-transform: none;
+  }
+
+  .think-body {
+    margin-top: 6px;
+    max-height: 38vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+    font-size: 0.875rem;
+    color: var(--text-faint);
+  }
+
+  .think-body.is-streaming::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 1em;
+    margin-left: 3px;
+    vertical-align: -0.15em;
+    background: var(--amber);
+    animation: caret 1.1s steps(2, start) infinite;
+  }
+
   .msg-body.is-streaming::after {
     content: "";
     display: inline-block;
