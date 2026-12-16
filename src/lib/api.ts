@@ -61,11 +61,18 @@ export async function listAgents(): Promise<AgentPreset[]> {
   return devAgents();
 }
 
-export async function listSkills(): Promise<SkillSummary[]> {
+/** Responde a um pedido de aprovação de ferramenta (aprovar = true). */
+export async function respondToolApproval(id: string, approved: boolean): Promise<boolean> {
+  if (!isTauri) return false;
+  return invoke<boolean>("respond_tool_approval", { id, approved });
+}
+
+/** Lista de tools (skills) disponíveis globalmente, lidas da pasta skills/ */
+export async function listToolsGlobais(): Promise<SkillSummary[]> {
   if (isTauri) {
-    return invoke<SkillSummary[]>("list_skills");
+    return invoke<SkillSummary[]>("list_tools_globais");
   }
-  return [];
+  return devToolsGlobais();
 }
 
 export async function chatStream(request: ChatRequest, onEvent: (event: StreamEvent) => void): Promise<void> {
@@ -83,12 +90,6 @@ export async function cancelGeneration(): Promise<void> {
   if (isTauri) {
     await invoke("cancel_generation");
   }
-}
-
-/** Responde a um pedido de aprovação de ferramenta (aprovar = true). */
-export async function respondToolApproval(id: string, approved: boolean): Promise<boolean> {
-  if (!isTauri) return false;
-  return invoke<boolean>("respond_tool_approval", { id, approved });
 }
 
 /** Caminho de desenvolvimento: streaming NDJSON direto do Ollama via fetch. */
@@ -114,7 +115,7 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
         ...(request.model.startsWith("qwen3") ? { think: request.thinkEnabled ?? false } : {}),
         options: {
           temperature: Math.min(request.temperature ?? 0.1, 0.3),
-          num_ctx: 4096,
+          num_ctx: 8192,
           top_p: 0.9,
           seed: 42,
         },
@@ -176,6 +177,16 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
   }
 }
 
+function devToolsGlobais(): SkillSummary[] {
+  try {
+    const raw = localStorage.getItem("zahrel.skills.v1");
+    if (!raw) return [];
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
 function devAgents(): AgentPreset[] {
   return [
     {
@@ -183,7 +194,10 @@ function devAgents(): AgentPreset[] {
       name: "ZAHREL",
       description: "Assistente base, direto e honesto.",
       system: "Você é ZAHREL, um assistente técnico local. Responda em português do Brasil.",
+      modulo: "standard",
       caminho: false,
+      tools: [],
+      habilidades: [],
     },
   ];
 }

@@ -76,9 +76,30 @@ Em ambiente MSVC nada disso é necessário — basta remover as variáveis que o
 
 ## Identidade
 
-O ZAHREL tem caráter cristão na conduta: honestidade, humildade e cuidado com o próximo. Isso significa dizer "não sei" quando não sabe, apontar erro sem humilhar e recusar pedido que machuca alguém.
+O ZAHREL tem caráter cristão na conduta: honestidade, humildade e cuidado com o próximo. Isso significa dizer "não sei" quando não sabe, apontar erro sem humilhar e recusar pedido que machita alguém.
 
 O **Modo Caminho** é opcional. Ligado, entrega leitura bíblica com contexto, devocional curto, oração e reflexão — nunca inventando versículo. Desligado, não empurra religião em tarefa técnica.
+
+## Modo Agente
+
+O ZAHREL agora suporta **"Modo Agente"** — perfis de agente definidos no backend Rust que selecionam o sistema prompt, skills/tools permitidas e conduzem o comportamento da IA. Quatro modos estão disponíveis por padrão:
+
+| Modo | Descrição | Tags UI |
+|------|-----------|---------|
+| **standard** | Assistente base, direto e honesto. | 🟡 Amarelo |
+| **tool-use** | Pode ler, editar e rodar comandos na pasta do Zahrel (com aprovação do usuário). | � cyan |
+| **research** | Focado em pesquisas e análise de informações. | 🟢 Verde |
+| **code** | Projeta sistemas, lista decisões e alternativas antes de escolher. | 🟣 Roxo |
+
+Cada agente tem:
+- `system`: o prompt de sistema que guia o modelo
+- `modulo`: o modo que determina quais skills estão disponíveis
+- `tools`: ids de skills/tools permitidas para aquele agente
+- `habilidades`: nomes de skills carregáveis
+
+Os agentes embutidos são: **ZAHREL** (padrão), **Arquiteto**, **Revisor** e **Caminho** (Modo Caminho bíblico). Mais agentes podem ser criados editando `src-tauri/src/persona.rs` ou adicionando novas pastas `skills/<nome>/SKILL.md` com `always: true` e `categoria: "code" | "research" | "analysis"` no front-matter.
+
+O Modo Agente substitui a antiga seleção simples de agente por uma escolha de perfil comportamental, permitindo que o mesmo modelo tenha personalidades e capacidades diferentes dependendo do modo escolhido.
 
 ## Skills
 

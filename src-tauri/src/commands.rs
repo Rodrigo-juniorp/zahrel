@@ -66,7 +66,7 @@ pub fn list_agents() -> Vec<AgentPreset> {
 }
 
 #[tauri::command]
-pub fn list_skills(state: State<'_, AppState>) -> Vec<SkillSummary> {
+pub fn list_tools_globais() -> Vec<SkillSummary> {
     skills::load_all(&state.skills_root)
 }
 

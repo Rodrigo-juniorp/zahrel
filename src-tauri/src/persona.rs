@@ -32,7 +32,10 @@ pub struct AgentPreset {
     pub name: String,
     pub description: String,
     pub system: String,
-    pub caminho: bool,
+    pub modulo: String, // "standard" | "tool-use" | "research" | "code"
+    pub caminho: bool, // legado: Modo Caminho bíblico
+    pub tools: Vec<String>,
+    pub habilidades: Vec<String>,
 }
 
 pub fn system_prompt(caminho: bool) -> String {
@@ -50,7 +53,10 @@ pub fn presets() -> Vec<AgentPreset> {
             name: "ZAHREL".into(),
             description: "Assistente base: direto, honesto e sem enfeite.".into(),
             system: system_prompt(false),
+            modulo: "standard".into(),
             caminho: false,
+            tools: vec![],
+            habilidades: vec![],
         },
         AgentPreset {
             id: "arquiteto".into(),
@@ -61,7 +67,10 @@ pub fn presets() -> Vec<AgentPreset> {
                  em jogo, as alternativas e o que cada uma custa. Prefira a solução mais simples que aguenta crescer. \
                  Aponte o que pode quebrar em produção."
             ),
+            modulo: "code".into(),
             caminho: false,
+            tools: vec![],
+            habilidades: vec![],
         },
         AgentPreset {
             id: "revisor".into(),
@@ -71,14 +80,20 @@ pub fn presets() -> Vec<AgentPreset> {
                 "{BASE}\n\nPAPEL: revisor de código. Aponte o problema concreto com arquivo e linha quando possível, \
                  explique o risco em uma frase e mostre a correção. Diga também o que está bom — sem elogio vazio."
             ),
+            modulo: "standard".into(),
             caminho: false,
+            tools: vec![],
+            habilidades: vec![],
         },
         AgentPreset {
             id: "caminho".into(),
             name: "Caminho".into(),
             description: "Leitura bíblica, devocional e reflexão — sem inventar versículo.".into(),
             system: system_prompt(true),
+            modulo: "standard".into(),
             caminho: true,
+            tools: vec![],
+            habilidades: vec![],
         },
     ]
 }

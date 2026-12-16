@@ -1,12 +1,16 @@
-import type { AgentPreset } from "../../lib/types";
+import type { AgentPreset, AgentMode } from "../../lib/types";
 
 export function AgentsView({
   agents,
   onUse,
+  onModeChange,
 }: {
   agents: AgentPreset[];
   onUse: (agentId: string) => void;
+  onModeChange: (modo: AgentMode) => void;
 }) {
+  const modulos: AgentMode[] = ["standard", "tool-use", "research", "code"];
+
   return (
     <div className="page">
       <div className="page-inner">
@@ -18,6 +22,32 @@ export function AgentsView({
           </p>
         </div>
 
+        <div>
+          <h3>Modo Agente</h3>
+          <div className="grid-cards">
+            {modulos.map((modo) => {
+              const isActive = modo === agents[0]?.modo;
+              let tagClass = "tag-amber";
+              if (modo === "tool-use") tagClass = "tag-cyan";
+              else if (modo === "research") tagClass = "tag-green";
+              else if (modo === "code") tagClass = "tag-purple";
+              const btnClasses = ["btn", isActive && "active", tagClass].filter(
+                (c) => c != null,
+              ).join(" ");
+              return (
+                <button
+                  key={modo}
+                  type="button"
+                  className={btnClasses}
+                  onClick={() => onModeChange(modo)}
+                >
+                  {modo}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid-cards">
           {agents.map((agent) => (
             <article key={agent.id} className="card">
@@ -26,6 +56,7 @@ export function AgentsView({
               <div className="card-meta">
                 <span className="tag">{agent.id}</span>
                 {agent.caminho && <span className="tag tag-amber">caminho</span>}
+                <span className="tag">{agent.modo}</span>
               </div>
               <div style={{ marginTop: 12 }}>
                 <button type="button" className="btn" onClick={() => onUse(agent.id)}>

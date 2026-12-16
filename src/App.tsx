@@ -6,9 +6,9 @@ import { ChatView } from "./features/chat/ChatView";
 import { NucleoView } from "./features/nucleo/NucleoView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { SkillsView } from "./features/skills/SkillsView";
-import { appStatus, isTauri, listAgents, listModels, listSkills } from "./lib/api";
+import { appStatus, isTauri, listAgents, listModels, listToolsGlobais } from "./lib/api";
 import { useSessions } from "./lib/sessions";
-import type { AgentPreset, AppStatus, OllamaModel, SkillSummary } from "./lib/types";
+import type { AgentPreset, AppStatus, OllamaModel, SkillSummary, AgentMode } from "./lib/types";
 
 const FALLBACK_MODEL = "qwen3.5:9b";
 
@@ -20,6 +20,7 @@ export default function App() {
   const [agents, setAgents] = useState<AgentPreset[]>([]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [agenteModo, setAgenteModo] = useState<AgentMode>("standard");
   // splash de abertura (HUD do OpenUltron): some sozinho e nunca bloqueia clique
   const [splash, setSplash] = useState(true);
 
@@ -38,7 +39,7 @@ export default function App() {
 
     const [nextModels, nextSkills] = await Promise.all([
       listModels().catch(() => [] as OllamaModel[]),
-      listSkills().catch(() => [] as SkillSummary[]),
+      listToolsGlobais().catch(() => [] as SkillSummary[]),
     ]);
     setModels(nextModels);
     setSkills(nextSkills);
@@ -139,7 +140,7 @@ export default function App() {
             skillsCount={skills.length}
           />
         )}
-        {view === "agents" && <AgentsView agents={agents} onUse={useAgent} />}
+        {view === "agents" && <AgentsView agents={agents} onUse={useAgent} onModeChange={setAgenteModo} />}
         {view === "skills" && <SkillsView skills={skills} root={status?.skillsRoot ?? "skills/"} />}
         {view === "settings" && (
           <SettingsView
@@ -160,6 +161,23 @@ export default function App() {
         <div className="splash" aria-hidden="true">
           <div className="splash-brand">ZAHREL</div>
           <div className="splash-sub">hub local de agentes e skills</div>
+        </div>
+      )}
+      {status && (
+        <div className="header-agent-modo">
+          <span>Modo: </span>
+          <span className={agenteModo === "standard" ? "tag-amber" : ""}>
+            {agenteModo === "standard" ? "Padrão" : ""}
+          </span>
+          <span className={agenteModo === "tool-use" ? "tag-cyan" : ""}>
+            {agenteModo === "tool-use" ? "Tool-use" : ""}
+          </span>
+          <span className={agenteModo === "research" ? "tag-green" : ""}>
+            {agenteModo === "research" ? "Pesquisa" : ""}
+          </span>
+          <span className={agenteModo === "code" ? "tag-purple" : ""}>
+            {agenteModo === "code" ? "Code" : ""}
+          </span>
         </div>
       )}
 

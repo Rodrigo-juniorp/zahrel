@@ -1,0 +1,3 @@
+src/features/agents/AgentsView.tsx(29,52): error TS2339: Property 'modo' does not exist on type 'AgentPreset'.
+src/features/agents/AgentsView.tsx(59,46): error TS2339: Property 'modo' does not exist on type 'AgentPreset'.
+src/lib/api.ts(192,5): error TS2739: Type '{ id: string; name: string; description: string; system: string; modulo: string; caminho: false; }' is missing the following properties from type 'AgentPreset': tools, habilidades

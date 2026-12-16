@@ -9,6 +9,9 @@ pub struct SkillSummary {
     /// Skill marcada com `always: true` no front-matter: o corpo dela é
     /// injetado no system prompt de toda conversa (ver `load_always_bodies`).
     pub always: bool,
+    /// Categoria livre (ex.: "code", "research", "analysis") — usada para filtrar
+    /// quais skills ficam disponíveis para cada modo de agente.
+    pub categoria: String,
 }
 
 /// Corpo de uma skill sempre ativa, pronto para entrar no prompt.
@@ -42,16 +45,17 @@ pub fn load_all(root: &Path) -> Vec<SkillSummary> {
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
 
-        let (name, description, always) = std::fs::read_to_string(&manifest)
+        let (name, description, always, categoria) = std::fs::read_to_string(&manifest)
             .ok()
             .and_then(|text| parse_front_matter(&text))
-            .unwrap_or((fallback_name.clone(), String::new(), false));
+            .unwrap_or((fallback_name.clone(), String::new(), false, String::new()));
 
         skills.push(SkillSummary {
             name,
             description,
             path: format!("skills/{fallback_name}"),
             always,
+            categoria: categoria.trim().to_string().to_lowercase(),
         });
     }
 
@@ -146,12 +150,14 @@ fn parse_front_matter(text: &str) -> Option<(String, String, bool)> {
             description = Some(clean(value));
         } else if let Some(value) = trimmed.strip_prefix("always:") {
             always = matches!(clean(value).to_lowercase().as_str(), "true" | "1" | "yes" | "sim");
+        } else if let Some(value) = trimmed.strip_prefix("categoria:") {
+            categoria = Some(clean(value));
         }
     }
 
     match (name, description) {
-        (Some(name), Some(description)) => Some((name, description, always)),
-        (Some(name), None) => Some((name, String::new(), always)),
+        (Some(name), Some(description)) => Some((name, description, always, categoria)),
+        (Some(name), None) => Some((name, String::new(), always, categoria)),
         _ => None,
     }
 }

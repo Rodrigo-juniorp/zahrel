@@ -1,5 +1,7 @@
 export type Role = "user" | "assistant" | "system";
 
+export type AgentMode = "standard" | "tool-use" | "research" | "code";
+
 export interface ChatMessage {
   role: Role;
   content: string;
@@ -62,7 +64,10 @@ export interface AgentPreset {
   name: string;
   description: string;
   system: string;
-  caminho: boolean;
+  modulo: string; // "standard" | "tool-use" | "research" | "code"
+  caminho: boolean; // legado: Modo Caminho bíblico
+  tools: string[]; // ids de skills/tools permitidas
+  habilidades: string[]; // nomes de skills carregáveis
 }
 
 export interface SkillSummary {
@@ -70,4 +75,5 @@ export interface SkillSummary {
   description: string;
   path: string;
   always?: boolean;
+  categoria?: string;
 }
