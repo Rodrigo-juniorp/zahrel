@@ -126,6 +126,23 @@ A fase também vai para `data-phase` no `.orb` — é o que os testes no navegad
 
 A linha do grid `.app` precisa de `grid-template-rows: minmax(0, 1fr)`: sem isso a linha cresce com o conteúdo do chat e empurra a marca e o orbe para fora da tela em janelas baixas. Dentro da sidebar, só `.sidebar-scroll` rola — marca e cartão de status ficam presos.
 
+### Tela Núcleo — HUD e splash
+
+`src/features/nucleo/NucleoView.tsx` porta a vitrine do modo de voz do OpenUltron (`UltronPage`, Apache 2.0) para o padrão amarelo/preto:
+
+- **Anéis orbitais em SVG** ao redor do orbe — mesma geometria e `stroke-dasharray` da referência, em âmbar sobre preto. Giram em velocidades próprias; em `thinking` dois anéis aceleram e um anel rápido aparece; em `idle` o conjunto escurece. São CSS puro (GPU), sem custo de JS por quadro.
+- **Painéis com cantos marcados** (transcrição e sistema), recolhíveis com `aria-expanded` e estado persistido em `zahrel.hud.folded.v1`. O corpo usa `[hidden]` com `display: none` explícito — sem isso, o `display: flex` do CSS vence o atributo e o painel dobrado continua visível.
+- **Cabeçalho com relógio** (intervalo de 1 s só enquanto a tela está montada) e **grade de fundo** com máscara radial.
+- **Splash de abertura** (`App.tsx`): marca sobre preto por 2,5 s, `pointer-events: none`, sai do DOM ao acabar e não existe com `prefers-reduced-motion`.
+
+A barra digitada **reusa a mesma sessão e o mesmo `chat_stream`** da tela de conversa — é outra superfície sobre o mesmo histórico, não um segundo chat. Tocar o núcleo foca a barra; ocupado, interrompe a geração.
+
+O que ficou de fora de propósito: microfone, TTS/STT, modo humanoid e os drawers de atividade/configurações da referência. Tudo isso depende do servidor Python do OpenUltron; portá-los traria o monólito de volta. Voz é decisão de produto (etapa própria), não acabamento visual.
+
+Coexistem dois orbes nessa tela (sidebar + hero). Medido com `gl.finish()`: o hero custa **0,49 ms a 376×376 e 0,89 ms a 752×752** (DPR 2) — somados ao da sidebar, menos de 2 ms por quadro.
+
+Responsivo: até 1100 px de janela a tela vira coluna única (núcleo em cima, transcrição abaixo, painel Sistema oculto, relógio oculto) — na janela padrão de 1196 px as três colunas cabem (944 px livres para ~844 px mínimos).
+
 ## Decisões e consequências
 
 | Decisão | Ganho | Custo |
@@ -135,7 +152,7 @@ A linha do grid `.app` precisa de `grid-template-rows: minmax(0, 1fr)`: sem isso
 | Ollama como provedor principal | roda offline, sem chave | exige modelo baixado e RAM |
 | JSON em localStorage (etapa 1) | zero migração, rápido de iterar | sem busca, limite de quota |
 | Skills em Markdown | portável entre ferramentas | sem sandbox: skill é instrução, não código |
-| Orbe em WebGL2 puro | identidade visual sem dependência e a 0,7 ms/quadro | exige WebGL2 e render target float; há fallback em CSS |
+| Orbe em WebGL2 puro | identidade visual sem dependência e a ~0,5 ms/quadro | exige WebGL2 e render target float; há fallback em CSS |
 | Paleta de comandos sem lib | zero dependência, controle de teclado e a11y | precisou ser escrita (lista, foco, filtro) |
 
 ## Riscos conhecidos

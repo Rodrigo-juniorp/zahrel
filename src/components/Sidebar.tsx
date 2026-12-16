@@ -4,12 +4,18 @@ import { useOrbPhase } from "../lib/orb/signal";
 import type { AppStatus } from "../lib/types";
 import { Orb } from "./Orb";
 
-export type View = "chat" | "agents" | "skills" | "settings";
+export type View = "chat" | "nucleo" | "agents" | "skills" | "settings";
 
 const ICONS: Record<View, JSX.Element> = {
   chat: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
       <path d="M4 5.5h16v11H9l-5 4z" strokeLinejoin="round" />
+    </svg>
+  ),
+  nucleo: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-20 12 12)" />
     </svg>
   ),
   agents: (
@@ -33,6 +39,7 @@ const ICONS: Record<View, JSX.Element> = {
 
 const LABELS: Record<View, string> = {
   chat: "Conversa",
+  nucleo: "Núcleo",
   agents: "Agentes",
   skills: "Skills",
   settings: "Ajustes",

@@ -3,6 +3,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { Sidebar, type View } from "./components/Sidebar";
 import { AgentsView } from "./features/agents/AgentsView";
 import { ChatView } from "./features/chat/ChatView";
+import { NucleoView } from "./features/nucleo/NucleoView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { SkillsView } from "./features/skills/SkillsView";
 import { appStatus, isTauri, listAgents, listModels, listSkills } from "./lib/api";
@@ -19,6 +20,13 @@ export default function App() {
   const [agents, setAgents] = useState<AgentPreset[]>([]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // splash de abertura (HUD do OpenUltron): some sozinho e nunca bloqueia clique
+  const [splash, setSplash] = useState(true);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setSplash(false), 2500);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const refresh = useCallback(async () => {
     const [nextStatus, nextAgents] = await Promise.all([
@@ -84,7 +92,7 @@ export default function App() {
       keywords: "biblia devocional reflexao fe",
       run: () => useAgent(caminhoOn ? "zahrel" : "caminho"),
     },
-    ...(["chat", "agents", "skills", "settings"] as View[]).map((target) => ({
+    ...(["chat", "nucleo", "agents", "skills", "settings"] as View[]).map((target) => ({
       id: `ir-${target}`,
       group: "Navegar",
       label: `Ir para ${LABELS[target]}`,
@@ -121,6 +129,16 @@ export default function App() {
         {view === "chat" && (
           <ChatView sessions={sessionsApi} models={models} agents={agents} fallbackModel={FALLBACK_MODEL} />
         )}
+        {view === "nucleo" && (
+          <NucleoView
+            sessions={sessionsApi}
+            models={models}
+            agents={agents}
+            fallbackModel={FALLBACK_MODEL}
+            status={status}
+            skillsCount={skills.length}
+          />
+        )}
         {view === "agents" && <AgentsView agents={agents} onUse={useAgent} />}
         {view === "skills" && <SkillsView skills={skills} root={status?.skillsRoot ?? "skills/"} />}
         {view === "settings" && (
@@ -138,6 +156,13 @@ export default function App() {
 
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
 
+      {splash && (
+        <div className="splash" aria-hidden="true">
+          <div className="splash-brand">ZAHREL</div>
+          <div className="splash-sub">hub local de agentes e skills</div>
+        </div>
+      )}
+
       {!isTauri && view === "chat" && (
         <div className="sr-only" aria-live="polite">
           Modo navegador: falando direto com o Ollama local.
@@ -149,6 +174,7 @@ export default function App() {
 
 const LABELS: Record<View, string> = {
   chat: "Conversa",
+  nucleo: "Núcleo",
   agents: "Agentes",
   skills: "Skills",
   settings: "Ajustes",

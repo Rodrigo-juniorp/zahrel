@@ -16,6 +16,7 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 - [x] Ícone e instalador
 - [x] Orbe neural em WebGL2 reagindo ao estado do chat
 - [x] Paleta de comandos (Ctrl+K)
+- [x] Tela Núcleo (HUD): anéis orbitais, splash de abertura, painéis recolhíveis
 
 ## Etapa 2 — Agentes editáveis
 
