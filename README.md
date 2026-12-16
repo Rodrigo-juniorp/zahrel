@@ -11,7 +11,7 @@ O Epaminondas Hub cumpriu o papel de protótipo, mas carregava 346 MB de Electro
 | | Epaminondas Hub | **ZAHREL** |
 |---|---|---|
 | Base | Electron | Tauri 2 (WebView2 + Rust) |
-| Instalação | ~346 MB | alvo: < 15 MB |
+| Instalação | ~346 MB | ~2,6 MB (MSI Windows) |
 | Modelo | nuvem por chave de API | Ollama local, nuvem opcional |
 | Skills | texto solto no prompt | pasta `SKILL.md` versionada |
 | Dados | config JSON no AppData | local, com SQLite na etapa 4 |
