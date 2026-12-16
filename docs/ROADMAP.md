@@ -7,11 +7,12 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 - [x] Casca Tauri 2 + Vite + React + TS
 - [x] Design system amarelo/preto com tokens
 - [x] Streaming de token via Ollama
+- [x] Raciocínio (`thinking`) separado da resposta
 - [x] Seleção de modelo e agente
 - [x] Modo Caminho opcional
 - [x] Leitor de `SKILL.md`
 - [x] Histórico local em localStorage
-- [ ] Validar build com toolchain GNU
+- [x] Validar build com toolchain GNU (`cargo build` + janela abrindo)
 - [ ] Ícone e instalador
 
 ## Etapa 2 — Agentes editáveis

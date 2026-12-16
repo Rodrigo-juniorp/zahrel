@@ -72,6 +72,22 @@ fn endpoint(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
 }
 
+/// Traduz um `message` do Ollama em saídas de stream: primeiro o raciocínio,
+/// depois a resposta. Modelos sem raciocínio só produzem `content`.
+fn tokens_of(message: ChatMessage) -> Vec<(String, bool)> {
+    let mut tokens = Vec::new();
+
+    if let Some(thinking) = message.thinking.filter(|text| !text.is_empty()) {
+        tokens.push((thinking, true));
+    }
+
+    if !message.content.is_empty() {
+        tokens.push((message.content, false));
+    }
+
+    tokens
+}
+
 pub async fn is_reachable(client: &reqwest::Client, base: &str) -> bool {
     matches!(
         client
@@ -176,24 +192,8 @@ where
             };
 
             if let Some(message) = parsed.message {
-                let ChatMessage {
-                    content, thinking, ..
-                } = message;
-
-                if let Some(thinking) = thinking {
-                    if !thinking.is_empty() {
-                        on_event(StreamEvent::Token {
-                            text: thinking,
-                            thinking: true,
-                        });
-                    }
-                }
-
-                if !content.is_empty() {
-                    on_event(StreamEvent::Token {
-                        text: content,
-                        thinking: false,
-                    });
+                for (text, thinking) in tokens_of(message) {
+                    on_event(StreamEvent::Token { text, thinking });
                 }
             }
 
@@ -212,4 +212,47 @@ where
         elapsed_ms: started.elapsed().as_millis() as u64,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mensagem(content: &str, thinking: Option<&str>) -> ChatMessage {
+        ChatMessage {
+            role: "assistant".into(),
+            content: content.into(),
+            thinking: thinking.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn separa_raciocinio_da_resposta() {
+        let tokens = tokens_of(mensagem("", Some("\nHmm")));
+        assert_eq!(tokens, vec![("\nHmm".to_string(), true)]);
+    }
+
+    #[test]
+    fn resposta_comum_nao_marca_raciocinio() {
+        let tokens = tokens_of(mensagem("O céu é azul.", None));
+        assert_eq!(tokens, vec![("O céu é azul.".to_string(), false)]);
+    }
+
+    #[test]
+    fn descarta_campos_vazios() {
+        assert!(tokens_of(mensagem("", Some(""))).is_empty());
+        assert!(tokens_of(mensagem("", None)).is_empty());
+    }
+
+    #[test]
+    fn corpus_do_deepseek_r1_chega_como_raciocinio() {
+        let linha = r#"{"model":"deepseek-r1:8b","message":{"role":"assistant","content":"","thinking":"\nHmm"},"done":false}"#;
+        let chunk: Chunk = serde_json::from_str(linha).expect("linha NDJSON válida");
+
+        assert!(!chunk.done);
+        assert_eq!(
+            tokens_of(chunk.message.expect("message presente")),
+            vec![("\nHmm".to_string(), true)]
+        );
+    }
 }
