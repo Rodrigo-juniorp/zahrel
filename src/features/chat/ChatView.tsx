@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/Markdown";
-import { cancelGeneration, chatStream } from "../../lib/api";
+import { cancelGeneration, chatStream, respondToolApproval } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
@@ -25,6 +25,9 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toolsOn, setToolsOn] = useState(false);
+  const [thinkOn, setThinkOn] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState<{ id: string; tool: string; summary: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -52,6 +55,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
 
     setBusy(true);
     setError(null);
+    setPendingApproval(null);
     setInput("");
     setOrbPhase("thinking");
 
@@ -73,7 +77,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
 
     try {
       await chatStream(
-        { model, messages: history, system: agent?.system, temperature: 0.7 },
+        { model, messages: history, system: agent?.system, temperature: 0.1, thinkEnabled: thinkOn, toolsEnabled: toolsOn },
         (event) => {
           if (event.type === "token") {
             if (event.thinking) {
@@ -82,6 +86,8 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
               setOrbPhase("speaking");
               patchLast(sessionId, (m) => ({ ...m, content: m.content + event.text }));
             }
+          } else if (event.type === "approval") {
+            setPendingApproval({ id: event.id, tool: event.tool, summary: event.summary });
           } else if (event.type === "error") {
             fail(event.message);
           }
@@ -90,6 +96,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
     } catch (err) {
       fail((err as Error).message);
     } finally {
+      setPendingApproval(null);
       setBusy(false);
       if (!failed) setOrbPhase("idle");
       // resposta vazia não recebe texto falso no histórico: a bolha mostra
@@ -99,9 +106,20 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   }
 
   async function stop() {
+    if (pendingApproval) {
+      void respondToolApproval(pendingApproval.id, false);
+      setPendingApproval(null);
+    }
     await cancelGeneration();
     setBusy(false);
     setOrbPhase("idle");
+  }
+
+  async function respondApproval(approved: boolean) {
+    if (!pendingApproval) return;
+    const id = pendingApproval.id;
+    setPendingApproval(null);
+    await respondToolApproval(id, approved);
   }
 
   function selectModel(next: string) {
@@ -161,6 +179,26 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
           title="Modo Caminho: leitura bíblica, devocional e reflexão"
         >
           Caminho
+        </button>
+
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={toolsOn}
+          onClick={() => setToolsOn((v) => !v)}
+          title="Ferramentas de código: a IA pode ler, editar e rodar comandos na pasta do Zahrel — escrita e comando pedem sua aprovação"
+        >
+          Ferramentas
+        </button>
+
+        <button
+          type="button"
+          className="toggle"
+          aria-pressed={thinkOn}
+          onClick={() => setThinkOn((v) => !v)}
+          title="Raciocínio do Qwen: desligado responde direto (rápido); ligado pensa passo a passo antes de responder (lento e mais preciso em problemas difíceis)"
+        >
+          Raciocínio
         </button>
 
         <button
@@ -247,6 +285,25 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
           </div>
         )}
       </div>
+
+      {pendingApproval && (
+        <div className="banner" role="alert" style={{ margin: "0 16px 12px" }}>
+          <div>
+            <strong>A IA pediu para executar: {pendingApproval.tool}</strong>
+            <div className="mono" style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>
+              {pendingApproval.summary}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn" onClick={() => void respondApproval(true)}>
+              aprovar
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void respondApproval(false)}>
+              recusar
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="composer-wrap">
         <form

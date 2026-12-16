@@ -37,6 +37,36 @@ export function SettingsView({
         </section>
 
         <section className="card">
+          <h3>Reforço em nuvem (NVIDIA NIM)</h3>
+          <p>
+            {status?.nvidiaConfigured ? (
+              <>
+                Conectado — <span className="mono">{status.nvidiaModel}</span> aparece no seletor de modelo ao lado
+                dos locais.
+              </>
+            ) : (
+              <>
+                Não configurado. Defina a variável de ambiente <code>NVIDIA_API_KEY</code> e reabra o ZAHREL para o
+                Nemotron aparecer no seletor.
+              </>
+            )}
+          </p>
+          <small>
+            A chave fica só no backend (do ambiente), nunca na interface. Com modelo local selecionado, nada sai da
+            sua máquina.
+          </small>
+        </section>
+
+        <section className="card">
+          <h3>Ferramentas de código</h3>
+          <p>
+            Com o botão <strong>Ferramentas</strong> ligado no chat, a IA pode ler, buscar, editar, escrever e rodar
+            comandos <strong>somente</strong> dentro de <span className="mono">{status?.toolsRoot}</span> — escrita e
+            comando pedem sua aprovação a cada vez. Sem o botão ligado, nenhuma ferramenta é oferecida ao modelo.
+          </p>
+        </section>
+
+        <section className="card">
           <h3>Modelos locais</h3>
           <p>{models.length} modelo(s) disponível(is)</p>
           <div className="grid-cards">

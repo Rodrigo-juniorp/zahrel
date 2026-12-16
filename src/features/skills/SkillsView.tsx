@@ -9,7 +9,8 @@ export function SkillsView({ skills, root }: { skills: SkillSummary[]; root: str
           <p className="page-subtitle">
             Cada skill é uma pasta com um <code>SKILL.md</code> — front-matter com <code>name</code> e{" "}
             <code>description</code>, depois as instruções. É o mesmo formato usado pelo OpenCode, Claude e pelo repo
-            do Emil Kowalski, então dá para importar de fora sem conversão.
+            do Emil Kowalski, então dá para importar de fora sem conversão. Com <code>always: true</code> no
+            front-matter, o corpo da skill é injetado no prompt de toda conversa — é assim que se alimenta o modelo.
           </p>
         </div>
 
@@ -28,6 +29,7 @@ export function SkillsView({ skills, root }: { skills: SkillSummary[]; root: str
               <p>{skill.description}</p>
               <div className="card-meta">
                 <span className="tag">{skill.path}</span>
+                {skill.always && <span className="tag">sempre ativa</span>}
               </div>
             </article>
           ))}

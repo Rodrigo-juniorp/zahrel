@@ -23,7 +23,15 @@ export async function appStatus(): Promise<AppStatus> {
   }
 
   const reachable = await pingOllama(DEV_OLLAMA);
-  return { version: "0.1.0 (web)", ollamaBase: DEV_OLLAMA, reachable, skillsRoot: "skills/" };
+  return {
+    version: "0.1.0 (web)",
+    ollamaBase: DEV_OLLAMA,
+    reachable,
+    skillsRoot: "skills/",
+    nvidiaConfigured: false,
+    nvidiaModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    toolsRoot: "(somente no app desktop)",
+  };
 }
 
 async function pingOllama(base: string): Promise<boolean> {
@@ -77,6 +85,12 @@ export async function cancelGeneration(): Promise<void> {
   }
 }
 
+/** Responde a um pedido de aprovação de ferramenta (aprovar = true). */
+export async function respondToolApproval(id: string, approved: boolean): Promise<boolean> {
+  if (!isTauri) return false;
+  return invoke<boolean>("respond_tool_approval", { id, approved });
+}
+
 /** Caminho de desenvolvimento: streaming NDJSON direto do Ollama via fetch. */
 async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent) => void): Promise<void> {
   const startedAt = performance.now();
@@ -95,7 +109,15 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
         model: request.model,
         messages,
         stream: true,
-        options: { temperature: request.temperature ?? 0.7 },
+        // Mesmo perfil de precisão do caminho Tauri (ver ollama.rs).
+        keep_alive: "30m",
+        ...(request.model.startsWith("qwen3") ? { think: request.thinkEnabled ?? false } : {}),
+        options: {
+          temperature: Math.min(request.temperature ?? 0.1, 0.3),
+          num_ctx: 4096,
+          top_p: 0.9,
+          seed: 42,
+        },
       }),
     });
   } catch (error) {

@@ -5,6 +5,8 @@ export interface ChatMessage {
   content: string;
   /** Raciocínio transmitido por modelos como deepseek-r1 e qwen3. */
   thinking?: string;
+  toolName?: string;
+  toolCallId?: string;
 }
 
 export interface ChatRequest {
@@ -12,6 +14,10 @@ export interface ChatRequest {
   messages: ChatMessage[];
   system?: string;
   temperature?: number;
+  /** Ligar o raciocínio (think) do modelo nesta conversa. Padrão: desligado. */
+  thinkEnabled?: boolean;
+  /** Usuário ligou as ferramentas de código para esta conversa. */
+  toolsEnabled?: boolean;
 }
 
 export interface OllamaModel {
@@ -27,6 +33,7 @@ export interface OllamaModel {
 export type StreamEvent =
   | { type: "start"; model: string }
   | { type: "token"; text: string; thinking?: boolean }
+  | { type: "approval"; id: string; tool: string; summary: string }
   | { type: "done"; totalTokens?: number; elapsedMs: number }
   | { type: "error"; message: string };
 
@@ -35,6 +42,9 @@ export interface AppStatus {
   ollamaBase: string;
   reachable: boolean;
   skillsRoot: string;
+  nvidiaConfigured: boolean;
+  nvidiaModel: string;
+  toolsRoot: string;
 }
 
 export interface Session {
@@ -59,4 +69,5 @@ export interface SkillSummary {
   name: string;
   description: string;
   path: string;
+  always?: boolean;
 }
