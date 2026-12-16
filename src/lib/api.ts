@@ -128,7 +128,7 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
   }
 
   if (!res.ok || !res.body) {
-    const detail = await res.text().catch(() => "");
+    const detail = await res.text().catch(() => "Erro desconhecido");
     onEvent({ type: "error", message: `Ollama respondeu ${res.status}. ${detail}` });
     return;
   }
@@ -178,30 +178,26 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
   }
 }
 
-function devToolsGlobais(): SkillSummary[] {
-  try {
-    const raw = localStorage.getItem("zahrel.skills.v1");
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
+/** SpeechSynthesis do navegador para ler texto em voz alta */
+export async function speakText(text: string, lang: string = "pt-BR"): Promise<void> {
+  if (typeof window === "undefined") return;
 
-function devAgents(): AgentPreset[] {
-  return [
-    {
-      id: "zahrel",
-      name: "ZAHREL",
-      description: "Assistente base, direto e honesto.",
-      system: "Você é ZAHREL, um assistente técnico local. Responda em português do Brasil.",
-      modulo: "standard",
-      caminho: false,
-      tools: [],
-      habilidades: [],
-      provider: "ollama",
-    },
-  ];
+  if ("speechSynthesis" in window) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = lang;
+    utterance.rate = 0.9;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+
+    // Tentar escolher voz em português se disponível
+    const voices: SpeechSynthesisVoice[] = window.speechSynthesis.getVoices();
+    const portugueseVoice = voices.find((v: SpeechSynthesisVoice) => v.lang.startsWith("pt"));
+    if (portugueseVoice) {
+      utterance.voice = portugueseVoice;
+    }
+
+    window.speechSynthesis.speak(utterance);
+  }
 }
 
 /** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário) */
@@ -353,3 +349,50 @@ export async function chatStreamWithProvider(
     onEvent({ type: "error", message: `${provider} inacessível: ${(error as Error).message}` });
   }
 }
+
+function devAgents(): AgentPreset[] {
+  return [
+    {
+      id: "zahrel",
+      name: "ZAHREL",
+      description: "Assistente base, direto e honesto.",
+      system: "Você é ZAHREL, um assistente técnico local. Responda em português do Brasil.",
+      modulo: "standard",
+      caminho: false,
+      tools: [],
+      habilidades: [],
+    },
+  ];
+}
+
+/** Configurações padrão de provedores (API keys devem ser fornecidas pelo usuário) */
+export const DEFAULT_PROVIDERS: ProviderConfig[] = [
+  {
+    id: "ollama-local",
+    name: "Ollama Local",
+    provider: "ollama",
+    enabled: true,
+    models: ["qwen3.5:9b", "llama2", "mistral"],
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    provider: "openai",
+    enabled: false, // usuário deve inserir API key
+    models: ["gpt-4o", "gpt-4", "gpt-3.5-turbo"],
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic Claude",
+    provider: "anthropic",
+    enabled: false,
+    models: ["claude-3-5-sonnet-20240620", "claude-3-opus-20240229"],
+  },
+  {
+    id: "google",
+    name: "Google Gemini",
+    provider: "google",
+    enabled: false,
+    models: ["gemini-1.5-flash", "gemini-1.5-pro"],
+  },
+];

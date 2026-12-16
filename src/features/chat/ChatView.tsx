@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/Markdown";
-import { cancelGeneration, chatStream, respondToolApproval } from "../../lib/api";
+import { cancelGeneration, chatStream, respondToolApproval, speakText } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
 import type { useSessions } from "../../lib/sessions";
@@ -34,6 +34,9 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
   const [renameTitle, setRenameTitle] = useState("");
   const [renameOpen, setRenameOpen] = useState(false);
+  const [speakEnabled, setSpeakEnabled] = useState(false);
+  const [speakLang, setSpeakLang] = useState("pt-BR");
+  const [confidence, setConfidence] = useState("alta");
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -54,6 +57,25 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   useEffect(() => {
     inputRef.current?.focus();
   }, [active?.id]);
+
+  useEffect(() => {
+    // Atualiza confiança baseada na presença de "pensando" ou extensão do conteúdo
+    if (lastThinking && lastThinking.length > 100) {
+      setConfidence("moderada");
+    } else if (lastContent?.length > 200) {
+      setConfidence("alta");
+    } else if (lastThinking) {
+      setConfidence("baixa");
+    } else {
+      setConfidence("alta");
+    }
+  }, [lastThinking, lastContent]);
+
+  useEffect(() => {
+    if (speakEnabled && lastContent && !busy) {
+      void speakText(lastContent, speakLang);
+    }
+  }, [speakEnabled, lastContent, speakLang, busy]);
 
   useEffect(() => {
     setSearchResults(
@@ -212,6 +234,22 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
         >
           Raciocínio
         </button>
+
+        {/* Botão falar última resposta */}
+        {active && lastContent && (
+          <button
+            type="button"
+            className="toggle"
+            aria-pressed={speakEnabled}
+            onClick={() => setSpeakEnabled(!speakEnabled)}
+            title="Ler resposta em voz alta"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M3 9v6h4l5-5-5-5h10l5 5h4V3H3zm13.5 2.5l-7 4.5 7 4.5v-9zM3 3v18h6l5-5V3H3zm17 2h1.5v2h-1.5V5zm-7.5 13.5l-4.5-7 4.5-7H3v18h18v-9z"/>
+            </svg>
+            Falar
+          </button>
+        )}
 
         <button
           type="button"
