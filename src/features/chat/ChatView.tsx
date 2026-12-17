@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/Markdown";
-import { cancelGeneration, chatStream, respondToolApproval, speakText } from "../../lib/api";
+import { cancelGeneration, chatStream, respondToolApproval, speakText, stopSpeaking } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
+import { setVoice, useVoice } from "../../lib/settings";
+import {
+  speechSupported,
+  startListening,
+  stopListening,
+  useSpeechInterim,
+  useSpeechStatus,
+} from "../../lib/speech";
 import type { useSessions } from "../../lib/sessions";
 import type { AgentPreset, ChatMessage, OllamaModel } from "../../lib/types";
 
@@ -33,8 +41,12 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
   const [renameTitle, setRenameTitle] = useState("");
   const [renameOpen, setRenameOpen] = useState(false);
-  const [speakEnabled, setSpeakEnabled] = useState(false);
   const [confidence, setConfidence] = useState("alta");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const voice = useVoice();
+  const speechStatus = useSpeechStatus();
+  const interim = useSpeechInterim();
+  const listening = speechStatus === "listening" || speechStatus === "starting";
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -70,10 +82,38 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
   }, [lastThinking, lastContent]);
 
   useEffect(() => {
-    if (speakEnabled && lastContent && !busy) {
-      void speakText(lastContent, "pt-BR");
+    if (voice.speakReplies && lastContent && !busy) {
+      void speakText(lastContent, voice.language);
     }
-  }, [speakEnabled, lastContent, busy]);
+  }, [voice.speakReplies, voice.language, lastContent, busy]);
+
+  // Enquanto o microfone está aberto o orbe entra em "listening"; a geração
+  // em curso manda mais que o microfone (por isso não sobrescreve busy).
+  useEffect(() => {
+    if (busy) return;
+    setOrbPhase(listening ? "listening" : "idle");
+  }, [listening, busy]);
+
+  // Sair da tela fecha o microfone: ele é exclusivo e não pode ficar ligado
+  // sem ninguém escutando.
+  useEffect(() => () => stopListening(), []);
+
+  function toggleMic() {
+    if (listening) {
+      stopListening();
+      return;
+    }
+    setVoiceError(null);
+    startListening({
+      language: voice.language,
+      continuous: voice.continuous,
+      onFinal: (text) => {
+        setInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
+        inputRef.current?.focus();
+      },
+      onError: (message) => setVoiceError(message),
+    });
+  }
 
   useEffect(() => {
     setSearchResults(
@@ -242,8 +282,11 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
           <button
             type="button"
             className="toggle"
-            aria-pressed={speakEnabled}
-            onClick={() => setSpeakEnabled(!speakEnabled)}
+            aria-pressed={voice.speakReplies}
+            onClick={() => {
+              if (voice.speakReplies) stopSpeaking();
+              setVoice({ speakReplies: !voice.speakReplies });
+            }}
             title="Ler resposta em voz alta"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -450,6 +493,15 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
       )}
 
       <div className="composer-wrap">
+        {voiceError ? (
+          <div className="voice-echo is-error" role="alert">
+            {voiceError}
+          </div>
+        ) : listening ? (
+          <div className="voice-echo" role="status" aria-live="polite">
+            {interim ? `ouvindo… ${interim}` : "ouvindo…"}
+          </div>
+        ) : null}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -478,6 +530,25 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
             <span className="tag">{model}</span>
             {caminhoOn && <span className="tag tag-amber">modo caminho</span>}
             <span className="composer-hint">Enter envia · Shift+Enter quebra linha</span>
+            {speechSupported() && voice.enabled && (
+              <button
+                type="button"
+                className={`mic${listening ? " is-on" : ""}`}
+                aria-pressed={listening}
+                aria-label={listening ? "Parar de ouvir" : "Falar com o ZAHREL"}
+                title={
+                  listening
+                    ? "Parar de ouvir"
+                    : "Falar: transcreve sua voz para o campo (Web Speech API do navegador)"
+                }
+                onClick={toggleMic}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
             {busy ? (
               <button type="button" className="btn" onClick={() => void stop()}>
                 parar

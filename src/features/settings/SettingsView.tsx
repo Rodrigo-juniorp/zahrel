@@ -1,5 +1,8 @@
-import { useState } from "react";
-import type { AppStatus, OllamaModel, VoiceConfig } from "../../lib/types";
+import { useEffect, useState } from "react";
+import { stopSpeaking } from "../../lib/api";
+import { reloadSettings, saveSettings, setProviders, setVoice, useSettings } from "../../lib/settings";
+import { speechSupported, startListening, stopListening, useSpeechInterim, useSpeechStatus } from "../../lib/speech";
+import type { AppStatus, OllamaModel } from "../../lib/types";
 
 function gb(size?: number): string {
   if (!size) return "—";
@@ -15,22 +18,14 @@ export function SettingsView({
   models: OllamaModel[];
   onRefresh: () => void;
 }) {
-  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
-    enabled: false,
-    permission: "unknown",
-    continuous: false,
-    language: "pt-BR",
-  });
+  const { voice, providers } = useSettings();
+  const speechStatus = useSpeechStatus();
+  const interim = useSpeechInterim();
+  const [voiceTest, setVoiceTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const testing = speechStatus === "listening" || speechStatus === "starting";
 
-  const [providerConfigs, setProviderConfigs] = useState<{
-    openai: { enabled: boolean; apiKey?: string };
-    anthropic: { enabled: boolean; apiKey?: string };
-    google: { enabled: boolean; apiKey?: string };
-  }>({
-    openai: { enabled: false, apiKey: undefined },
-    anthropic: { enabled: false, apiKey: undefined },
-    google: { enabled: false, apiKey: undefined },
-  });
+  // Sair de Ajustes fecha o microfone caso o teste ainda esteja aberto.
+  useEffect(() => () => stopListening(), []);
 
   /** Testar microfone: pede acesso e para a stream imediatamente */
   const testMicrophone = async () => {
@@ -41,17 +36,40 @@ export function SettingsView({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((t) => t.stop());
-      setVoiceConfig((prev) => ({ ...prev, permission: "granted" }));
+      setVoice({ permission: "granted" });
       alert("Microfone acessado com sucesso.");
     } catch {
-      setVoiceConfig((prev) => ({ ...prev, permission: "denied" }));
+      setVoice({ permission: "denied" });
       alert("Microfone não acessado (permissão negada).");
     }
   };
 
+  /** Teste real do reconhecimento: ouve uma frase e mostra o que entendeu */
+  const testVoiceRecognition = () => {
+    if (testing) {
+      stopListening();
+      return;
+    }
+    setVoiceTest(null);
+    startListening({
+      language: voice.language,
+      continuous: false,
+      onFinal: (text) => {
+        setVoiceTest({ ok: true, text });
+        setVoice({ permission: "granted" });
+      },
+      onError: (message, code) => {
+        setVoiceTest({ ok: false, text: message });
+        if (code === "not-allowed" || code === "service-not-allowed" || code === "audio-capture") {
+          setVoice({ permission: "denied" });
+        }
+      },
+    });
+  };
+
   /** Testar conexões dos provedores configurados */
   const testApiConnections = () => {
-    const enabled = Object.values(providerConfigs).some((p) => p.enabled && p.apiKey);
+    const enabled = Object.values(providers).some((p) => p.enabled && p.apiKey);
     if (!enabled) {
       alert("Pelo menos um provedor com chave ativada deve ser selecionado para testar.");
       return;
@@ -61,35 +79,15 @@ export function SettingsView({
 
   /** Salvar configurações no localStorage (com aviso de segurança) */
   const salvarNoLocalStorage = () => {
-    try {
-      const data = {
-        voiceConfig,
-        providerConfigs,
-        timestamp: new Date().toISOString(),
-      };
-      localStorage.setItem("zahrel.settings.v2", JSON.stringify(data));
-      alert("Configurações salvas localmente. Aviso: chaves de API são salvas no navegador e podem ser vistas por qualquer pessoa que acessar o computador.");
-    } catch {
-      alert("Erro ao salvar: quota do localStorage excedida.");
-    }
+    saveSettings();
+    alert("Configurações salvas localmente. Aviso: chaves de API são salvas no navegador e podem ser vistas por qualquer pessoa que acessar o computador.");
   };
 
   /** Carregar configurações do localStorage */
   const carregarDoLocalStorage = () => {
-    try {
-      const data = localStorage.getItem("zahrel.settings.v2");
-      if (data) {
-        const parsed = JSON.parse(data);
-        if (parsed.voiceConfig) setVoiceConfig(parsed.voiceConfig);
-        if (parsed.providerConfigs) setProviderConfigs(parsed.providerConfigs);
-      }
-    } catch {
-      // Ignorar erros de parsing
-    }
+    reloadSettings();
+    setVoiceTest(null);
   };
-
-  // Carregar ao montar o componente
-  carregarDoLocalStorage();
 
   return (
     <div className="page">
@@ -180,29 +178,30 @@ export function SettingsView({
           <section className="card">
             <h3>Voz</h3>
             <p>
-              O ZAHREL pode ouvir comandos pelo microfone usando a Web Speech API do navegador.
-              Nada de áudio é enviado à internet — todo o processamento acontece no seu PC.
+              Com a voz ligada, o microfone transcreve o que você fala direto no campo de mensagem do chat e do Núcleo.
+              O envio continua manual: nada vai para o modelo só por você falar.
             </p>
             <div style={{ marginTop: 12 }}>
               <label>
                 <input
                   type="checkbox"
-                  checked={voiceConfig.enabled}
-                  onChange={(e) => setVoiceConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
+                  checked={voice.enabled}
+                  onChange={(e) => setVoice({ enabled: e.target.checked })}
                   aria-label="Ativar voz"
                 />
                 Ativar interface de voz
               </label>
-              <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                {voiceConfig.enabled ? "Ligado" : "Desligado"}
+              <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--text-dim)" }}>
+                {voice.enabled ? "Ligado" : "Desligado"}
               </span>
             </div>
 
             <div style={{ marginTop: 8 }}>
-              <label>Idioma</label>
+              <label htmlFor="voice-language">Idioma</label>
               <select
-                value={voiceConfig.language}
-                onChange={(e) => setVoiceConfig((prev) => ({ ...prev, language: e.target.value }))}
+                id="voice-language"
+                value={voice.language}
+                onChange={(e) => setVoice({ language: e.target.value })}
                 aria-label="Idioma de reconhecimento de voz"
                 style={{ marginLeft: 8, marginTop: 4 }}
               >
@@ -217,32 +216,83 @@ export function SettingsView({
               <label>
                 <input
                   type="checkbox"
-                  checked={voiceConfig.continuous}
-                  onChange={(e) => setVoiceConfig((prev) => ({ ...prev, continuous: e.target.checked }))}
+                  checked={voice.continuous}
+                  onChange={(e) => setVoice({ continuous: e.target.checked })}
                   aria-label="Ouvir continuamente"
                 />
-                Ouvir continuamente (fique falando e a IA processa em tempo real)
+                Ouvir continuamente (o microfone não para ao fim de cada frase)
               </label>
             </div>
 
             <div style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ marginLeft: 4 }}
-                onClick={testMicrophone}
-                disabled={voiceConfig.permission !== "granted"}
-                title="Testar microfone"
-              >
-                Testar
-              </button>
-              <span className="mono" style={{ fontSize: "0.75rem", marginLeft: 4, color: "var(--muted-color)" }}>
-                {voiceConfig.permission}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={voice.speakReplies}
+                  onChange={(e) => {
+                    if (!e.target.checked) stopSpeaking();
+                    setVoice({ speakReplies: e.target.checked });
+                  }}
+                  aria-label="Ler respostas em voz alta"
+                />
+                Ler respostas em voz alta (TTS)
+              </label>
+              <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--text-dim)" }}>
+                é o mesmo botão "Falar" do chat
               </span>
             </div>
 
-            <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--muted-color)" }}>
-              ⚠ Nada de áudio sai do seu PC. O reconhecimento de voz usa a Web Speech API do navegador e pode falhar em ambientes ruidosos ou com microfones não compatíveis.
+            <div style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void testMicrophone()}
+                title="Pedir acesso ao microfone e fechar a captura"
+              >
+                Testar microfone
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={testVoiceRecognition}
+                disabled={!speechSupported()}
+                title={
+                  speechSupported()
+                    ? "Ouvir uma frase e mostrar o que foi reconhecido"
+                    : "Este navegador não expõe reconhecimento de voz"
+                }
+              >
+                {testing ? "Parar teste" : "Testar reconhecimento"}
+              </button>
+              <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-dim)" }}>
+                microfone: {voice.permission}
+              </span>
+            </div>
+
+            {testing && (
+              <p className="mono" style={{ fontSize: "0.8125rem", marginTop: 8 }} role="status" aria-live="polite">
+                ouvindo… {interim}
+              </p>
+            )}
+            {voiceTest && !testing && (
+              <p
+                className="mono"
+                style={{ fontSize: "0.8125rem", marginTop: 8, color: voiceTest.ok ? "var(--text-dim)" : "var(--danger)" }}
+                role="status"
+              >
+                {voiceTest.ok ? `reconhecido: “${voiceTest.text}”` : voiceTest.text}
+              </p>
+            )}
+            {!speechSupported() && (
+              <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--warn)" }}>
+                Este navegador/WebView não expõe reconhecimento de voz (a Web Speech API é do Chromium/Edge).
+              </p>
+            )}
+
+            <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--text-dim)" }}>
+              ⚠ O reconhecimento usa a Web Speech API do navegador. Nessa API o áudio é processado pelo serviço de voz
+              da Microsoft/Google — não é 100% local. A voz vem desligada por padrão; desligada, nada de áudio sai da
+              máquina. Também pode falhar em ambientes ruidosos ou com microfones incompatíveis.
             </p>
           </section>
 
@@ -259,34 +309,34 @@ export function SettingsView({
                 <label>
                   <input
                     type="checkbox"
-                    checked={providerConfigs.openai.enabled}
+                    checked={providers.openai.enabled}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        openai: { ...prev.openai, enabled: e.target.checked },
-                      }))
+                      setProviders({
+                        ...providers,
+                        openai: { ...providers.openai, enabled: e.target.checked },
+                      })
                     }
                   />
                   OpenAI
                 </label>
-                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                  {providerConfigs.openai.enabled ? "Ligado" : "Desligado"}
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--text-dim)" }}>
+                  {providers.openai.enabled ? "Ligado" : "Desligado"}
                 </span>
               </div>
-              {providerConfigs.openai.enabled && (
+              {providers.openai.enabled && (
                 <div style={{ marginTop: 4, marginBottom: 8 }}>
                   <label>Chave API OpenAI</label>
                   <input
                     type="password"
-                    value={providerConfigs.openai.apiKey ?? ""}
+                    value={providers.openai.apiKey ?? ""}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        openai: { ...prev.openai, apiKey: e.target.value },
-                      }))
+                      setProviders({
+                        ...providers,
+                        openai: { ...providers.openai, apiKey: e.target.value },
+                      })
                     }
                   />
-                  <small style={{ fontSize: "0.75rem", color: "var(--muted-color)" }}>
+                  <small style={{ fontSize: "0.75rem", color: "var(--text-dim)" }}>
                     (sk-live-... ou sk-proj-...)
                   </small>
                 </div>
@@ -296,31 +346,31 @@ export function SettingsView({
                 <label>
                   <input
                     type="checkbox"
-                    checked={providerConfigs.anthropic.enabled}
+                    checked={providers.anthropic.enabled}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        anthropic: { ...prev.anthropic, enabled: e.target.checked },
-                      }))
+                      setProviders({
+                        ...providers,
+                        anthropic: { ...providers.anthropic, enabled: e.target.checked },
+                      })
                     }
                   />
                   Anthropic Claude
                 </label>
-                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                  {providerConfigs.anthropic.enabled ? "Ligado" : "Desligado"}
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--text-dim)" }}>
+                  {providers.anthropic.enabled ? "Ligado" : "Desligado"}
                 </span>
               </div>
-              {providerConfigs.anthropic.enabled && (
+              {providers.anthropic.enabled && (
                 <div style={{ marginTop: 4, marginBottom: 8 }}>
                   <label>Chave API Anthropic</label>
                   <input
                     type="password"
-                    value={providerConfigs.anthropic.apiKey ?? ""}
+                    value={providers.anthropic.apiKey ?? ""}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        anthropic: { ...prev.anthropic, apiKey: e.target.value },
-                      }))
+                      setProviders({
+                        ...providers,
+                        anthropic: { ...providers.anthropic, apiKey: e.target.value },
+                      })
                     }
                   />
                 </div>
@@ -330,31 +380,31 @@ export function SettingsView({
                 <label>
                   <input
                     type="checkbox"
-                    checked={providerConfigs.google.enabled}
+                    checked={providers.google.enabled}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        google: { ...prev.google, enabled: e.target.checked },
-                      }))
+                      setProviders({
+                        ...providers,
+                        google: { ...providers.google, enabled: e.target.checked },
+                      })
                     }
                   />
                   Google Gemini
                 </label>
-                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--muted-color)" }}>
-                  {providerConfigs.google.enabled ? "Ligado" : "Desligado"}
+                <span style={{ marginLeft: 8, fontSize: "0.875rem", color: "var(--text-dim)" }}>
+                  {providers.google.enabled ? "Ligado" : "Desligado"}
                 </span>
               </div>
-              {providerConfigs.google.enabled && (
+              {providers.google.enabled && (
                 <div style={{ marginTop: 4, marginBottom: 8 }}>
                   <label>Chave API Google</label>
                   <input
                     type="password"
-                    value={providerConfigs.google.apiKey ?? ""}
+                    value={providers.google.apiKey ?? ""}
                     onChange={(e) =>
-                      setProviderConfigs((prev) => ({
-                        ...prev,
-                        google: { ...prev.google, apiKey: e.target.value },
-                      }))
+                      setProviders({
+                        ...providers,
+                        google: { ...providers.google, apiKey: e.target.value },
+                      })
                     }
                   />
                 </div>
@@ -366,7 +416,7 @@ export function SettingsView({
                   className="btn btn-sm"
                   style={{ marginLeft: 4 }}
                   onClick={testApiConnections}
-                  disabled={!Object.values(providerConfigs).some((p) => p.enabled && p.apiKey)}
+                  disabled={!Object.values(providers).some((p) => p.enabled && p.apiKey)}
                 >
                   Testar conexões
                 </button>

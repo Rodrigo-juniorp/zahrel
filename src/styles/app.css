@@ -789,6 +789,58 @@
     cursor: not-allowed;
   }
 
+  .mic {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    background: transparent;
+    transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
+      background var(--dur-fast) var(--ease-out);
+  }
+
+  .mic:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--surface-3);
+  }
+
+  .mic.is-on {
+    color: #14100a;
+    background: var(--amber);
+    border-color: var(--amber);
+    animation: mic-pulse 1.6s var(--ease-in-out) infinite;
+  }
+
+  @keyframes mic-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgb(255 194 26 / 0.45);
+    }
+    50% {
+      box-shadow: 0 0 0 6px rgb(255 194 26 / 0);
+    }
+  }
+
+  .voice-echo {
+    max-width: var(--content-max);
+    margin: 0 auto var(--sp-2);
+    padding: 0 var(--sp-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .voice-echo.is-error {
+    color: var(--danger);
+  }
+
   /* ------------------------------ Paginas (cards) ---------------------------- */
 
   .page {
@@ -1504,6 +1556,28 @@
     border-color: var(--amber);
   }
 
+  .hud-mic {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    color: var(--text-dim);
+    transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  }
+
+  .hud-mic:hover {
+    color: var(--text);
+    background: var(--surface-3);
+  }
+
+  .hud-mic.is-on {
+    color: #14100a;
+    background: var(--amber);
+    animation: mic-pulse 1.6s var(--ease-in-out) infinite;
+  }
+
   @keyframes hud-rot {
     to {
       transform: rotate(360deg);
@@ -1550,7 +1624,9 @@
 
     .hud-rings g,
     .hud-dots,
-    .hud-dot {
+    .hud-dot,
+    .mic,
+    .hud-mic {
       animation: none !important;
     }
   }

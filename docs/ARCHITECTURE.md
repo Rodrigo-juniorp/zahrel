@@ -137,11 +137,30 @@ A linha do grid `.app` precisa de `grid-template-rows: minmax(0, 1fr)`: sem isso
 
 A barra digitada **reusa a mesma sessão e o mesmo `chat_stream`** da tela de conversa — é outra superfície sobre o mesmo histórico, não um segundo chat. Tocar o núcleo foca a barra; ocupado, interrompe a geração.
 
-O que ficou de fora de propósito: microfone, TTS/STT, modo humanoid e os drawers de atividade/configurações da referência. Tudo isso depende do servidor Python do OpenUltron; portá-los traria o monólito de volta. Voz é decisão de produto (etapa própria), não acabamento visual.
+O que ficou de fora de propósito do port: modo humanoid e os drawers de atividade/configurações da referência, que dependem do monólito Python do OpenUltron. Voz entrou depois como decisão de produto, em implementação própria — ver a seção **Voz** abaixo.
 
 Coexistem dois orbes nessa tela (sidebar + hero). Medido com `gl.finish()`: o hero custa **0,49 ms a 376×376 e 0,89 ms a 752×752** (DPR 2) — somados ao da sidebar, menos de 2 ms por quadro.
 
 Responsivo: até 1100 px de janela a tela vira coluna única (núcleo em cima, transcrição abaixo, painel Sistema oculto, relógio oculto) — na janela padrão de 1196 px as três colunas cabem (944 px livres para ~844 px mínimos).
+
+## Voz (Web Speech API)
+
+Voz é uma etapa própria, sem servidor Python: usa o reconhecedor do próprio WebView2/Chromium (STT) e a síntese do sistema (TTS). Nada é baixado.
+
+**Entrada (STT)** — `src/lib/speech.ts`:
+
+- Um único reconhecedor para o app inteiro (microfone é exclusivo): `startListening(options)` recebe `language`, `continuous` e `onFinal(text)`; `stopListening()` fecha. Chat e Núcleo só podem ouvir um de cada vez.
+- O estado (`starting`/`listening`/`error`/`idle`) e o texto parcial ficam num store externo (`useSpeechStatus`, `useSpeechInterim`) — os botões e o HUD assinam sem passar estado por props.
+- Modo contínuo é reinício manual: o Chromium encerra o reconhecimento após silêncio (`onend`), então `onend` reabre depois de 250 ms enquanto o usuário quiser ouvir. `no-speech`/`aborted` são rotina e não viram erro; `not-allowed`, `audio-capture` e `network` desligam e mostram mensagem (sem laço de reinício).
+- **Nunca envia sozinho.** O trecho finalizado é anexado ao campo da mensagem (chat) ou da barra (Núcleo); enviar continua sendo Enter/botão. Não existe auto-envio por voz.
+- O botão de microfone só aparece com a voz ligada em Ajustes (`VoiceSettings.enabled`, padrão desligado). Enquanto ouve: chat mostra a linha `ouvindo… <parcial>`, Núcleo mostra a parcial sob o orbe e o orbe vai para a fase `listening` (estado `listen` do renderer, já existente).
+- Sair da tela fecha o microfone (cleanup no unmount).
+
+**Saída (TTS)** — `speakText(text, lang)` em `src/lib/api.ts` usa `speechSynthesis`, escolhe voz pelo idioma pedido e cancela a fala anterior; `stopSpeaking()` interrompe. É o botão "Falar" do chat e o interruptor "Ler respostas em voz alta" em Ajustes (`VoiceSettings.speakReplies`).
+
+**Configuração compartilhada** — `src/lib/settings.ts` é a fonte única de `voice` (enabled, language, continuous, speakReplies, permission) e `providers`, persistida em `zahrel.settings.v2` no formato antigo (`voiceConfig`/`providerConfigs`) e observável com `useSyncExternalStore`. Antes cada tela guardava a sua cópia e só Ajustes lia o armazenamento — o idioma escolhido nunca chegava ao chat.
+
+**Privacidade — o limite real**: na Web Speech API o áudio é processado pelo serviço de voz do fabricante do navegador (Microsoft/Google), não no PC. O app avisa isso explicitamente em Ajustes e mantém a voz desligada por padrão. Quem precisa de STT 100% local teria de embutir um modelo (ex.: whisper.cpp), o que conflita com o alvo de ~2 MB — decisão adiada de propósito.
 
 ## Decisões e consequências
 

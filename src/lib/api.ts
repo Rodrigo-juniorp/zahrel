@@ -181,24 +181,35 @@ async function devChatStream(request: ChatRequest, onEvent: (event: StreamEvent)
 
 /** SpeechSynthesis do navegador para ler texto em voz alta. */
 export async function speakText(text: string, lang: string = "pt-BR"): Promise<void> {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
-  if ("speechSynthesis" in window) {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang;
-    utterance.rate = 0.9;
-    utterance.pitch = 1.0;
-    utterance.volume = 1.0;
+  // Uma fala por vez: a resposta anterior não entra na fila.
+  window.speechSynthesis.cancel();
 
-    // Tentar escolher voz em português se disponível
-    const voices: SpeechSynthesisVoice[] = window.speechSynthesis.getVoices();
-    const portugueseVoice = voices.find((v: SpeechSynthesisVoice) => v.lang.startsWith("pt"));
-    if (portugueseVoice) {
-      utterance.voice = portugueseVoice;
-    }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = lang;
+  utterance.rate = 0.9;
+  utterance.pitch = 1.0;
+  utterance.volume = 1.0;
 
-    window.speechSynthesis.speak(utterance);
+  // Escolhe uma voz que combine com o idioma pedido (antes ficava cravado em
+  // português mesmo com a interface em en-US).
+  const prefix = lang.split("-")[0].toLowerCase();
+  const voices: SpeechSynthesisVoice[] = window.speechSynthesis.getVoices();
+  const chosen =
+    voices.find((v: SpeechSynthesisVoice) => v.lang.toLowerCase() === lang.toLowerCase()) ??
+    voices.find((v: SpeechSynthesisVoice) => v.lang.toLowerCase().startsWith(prefix));
+  if (chosen) {
+    utterance.voice = chosen;
   }
+
+  window.speechSynthesis.speak(utterance);
+}
+
+/** Interrompe a leitura em voz alta e limpa a fila. */
+export function stopSpeaking(): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
 }
 
 function devAgents(): AgentPreset[] {

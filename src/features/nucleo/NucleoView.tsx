@@ -3,17 +3,27 @@ import { Orb } from "../../components/Orb";
 import { cancelGeneration, chatStream } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase, useOrbPhase } from "../../lib/orb/signal";
+import { useVoice } from "../../lib/settings";
+import {
+  speechSupported,
+  startListening,
+  stopListening,
+  useSpeechInterim,
+  useSpeechStatus,
+} from "../../lib/speech";
 import type { useSessions } from "../../lib/sessions";
-import type { AgentPreset, AppStatus, ChatMessage, OllamaModel, Session } from "../../lib/types";
+import type { AgentPreset, AppStatus, ChatMessage, OllamaModel } from "../../lib/types";
 
 /**
  * Tela Núcleo — HUD adaptado do modo de voz do OpenUltron (Apache 2.0, ver
  * NOTICE): anéis orbitais em SVG girando ao redor do orbe neural, painéis
  * laterais recolhíveis com cantos marcados, relógio e barra de comando.
  *
- * O que ficou de fora de propósito: microfone/voz. A referência fala com um
- * servidor Python próprio (STT/TTS); aqui a barra é digitada e usa o mesmo
- * `chat_stream` da tela de conversa — mesma sessão, mesmo histórico.
+ * Voz: o microfone é o STT do navegador (ver src/lib/speech.ts), opcional e
+ * desligado por padrão em Ajustes. Falar enche a barra; enviar continua sendo
+ * um ato explícito (a tecla Enter ou o botão) — voz nunca envia sozinha.
+ * A referência (OpenUltron) usava um servidor Python de STT/TTS que não foi
+ * portado; o TTS das respostas fica no botão "Falar" do chat.
  */
 
 interface NucleoProps {
@@ -53,11 +63,11 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [folded, setFolded] = useState<Record<string, boolean>>(loadFolded);
-  const [listaConversas, setListaConversas] = useState<Session[]>(() => {
-    const base = sessions.sessions ?? [];
-    if (sessions.active) base.push(sessions.active);
-    return base;
-  });
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const voice = useVoice();
+  const speechStatus = useSpeechStatus();
+  const interim = useSpeechInterim();
+  const listening = speechStatus === "listening" || speechStatus === "starting";
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -77,17 +87,40 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
     return () => window.clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    const newList = sessions.active ? [sessions.active] : [];
-    // Adicionar sessões existentes (do localStorage)
-    const allSessions = [...new Set([...listaConversas, ...(sessions.sessions || [])])];
-    setListaConversas(allSessions.length > 0 ? allSessions : newList);
-  }, [sessions.sessions, sessions.active, listaConversas]);
+  // (Removido um efeito que sincronizava `listaConversas` consigo mesmo: ele
+  // dependia de um array recriado a cada execução, o que gerava loop de
+  // renderização — "Maximum update depth exceeded" — só por abrir o Núcleo.
+  // A lista de sessões já vem pronta de `sessions`.)
 
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [active?.id, messages.length, lastContent, lastThinking]);
+
+  // O microfone é exclusivo: sair da tela fecha.
+  useEffect(() => () => stopListening(), []);
+
+  useEffect(() => {
+    if (busy) return;
+    setOrbPhase(listening ? "listening" : "idle");
+  }, [listening, busy]);
+
+  function toggleMic() {
+    if (listening) {
+      stopListening();
+      return;
+    }
+    setVoiceError(null);
+    startListening({
+      language: voice.language,
+      continuous: voice.continuous,
+      onFinal: (text) => {
+        setDraft((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
+        inputRef.current?.focus();
+      },
+      onError: (message) => setVoiceError(message),
+    });
+  }
 
   function fold(key: string) {
     setFolded((prev) => {
@@ -164,7 +197,9 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
 
   const liveCaption = busy
     ? (lastContent || lastThinking).replace(/\s+/g, " ").trim().slice(-110)
-    : "";
+    : listening
+      ? interim
+      : "";
 
   return (
     <div className={`hud hud-${phase}`}>
@@ -222,6 +257,7 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
               );
             })}
             {notice && <p className="hud-line system">{notice}</p>}
+            {voiceError && <p className="hud-line system">{voiceError}</p>}
           </div>
         </aside>
 
@@ -249,7 +285,7 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
             {STATUS_TEXT[phase] ?? phase}
           </div>
           <p className="hud-live" aria-live="polite">
-            {liveCaption && `“${liveCaption}”`}
+            {liveCaption ? `“${liveCaption}”` : listening && !busy ? "ouvindo…" : ""}
           </p>
         </div>
 
@@ -300,6 +336,21 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
           placeholder="Digite um comando…"
           autoComplete="off"
         />
+        {speechSupported() && voice.enabled && (
+          <button
+            type="button"
+            className={`hud-mic${listening ? " is-on" : ""}`}
+            aria-pressed={listening}
+            aria-label={listening ? "Parar de ouvir" : "Falar com o ZAHREL"}
+            title={listening ? "Parar de ouvir" : "Falar: transcreve sua voz para a barra"}
+            onClick={toggleMic}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
         {busy ? (
           <button type="button" className="send" onClick={() => void stop()} aria-label="Parar">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
