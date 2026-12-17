@@ -37,6 +37,8 @@ Se a UI precisar ser reescrita amanhã, os agentes, skills, histórico e provedo
 
 `StreamEvent` é uma união discriminada por `type`: `start`, `token`, `done`, `error`. O `token` carrega `thinking: bool` para separar raciocínio de resposta.
 
+**Reconexão com o Ollama (`App.tsx`)**: `app_status` é barato (GET `/api/version`, timeout 2 s) e roda em ciclo — a cada 5 s enquanto offline e a cada 30 s quando online, para notar queda. O `refresh()` completo (modelos, agentes, skills) só roda quando `reachable` muda de falso para verdadeiro; não há consulta pesada por ciclo. Sem esse ciclo, ligar o Ollama depois de abrir o app deixava a barra em "offline" até clicar em "recarregar modelos" ou reabrir.
+
 O nome dos campos viaja em camelCase do Rust para o TS; o `serde(rename_all = "camelCase")` garante isso nas structs de status, e a enum usa `tag = "type"`.
 
 ### Por que Channel e não evento global

@@ -49,6 +49,42 @@ export default function App() {
     void refresh();
   }, [refresh]);
 
+  // Reconexão automática com o Ollama: o status só era lido ao abrir o app,
+  // então ligar o Ollama depois deixava a barra em "offline" até recarregar.
+  // Aqui só a checagem barata de status (GET /api/version, timeout 2 s) roda
+  // em ciclo — 5 s enquanto offline, 30 s quando online para notar queda. O
+  // `refresh()` completo (modelos, skills) só roda quando o estado muda.
+  const reachable = status?.reachable ?? false;
+  useEffect(() => {
+    let cancelled = false;
+    let last = reachable;
+    let timer: number | undefined;
+
+    async function tick() {
+      const next = await appStatus().catch(() => null);
+      if (cancelled) return;
+      if (next) {
+        setStatus(next);
+        if (next.reachable !== last) {
+          last = next.reachable;
+          if (next.reachable) void refresh();
+        }
+      }
+      schedule();
+    }
+
+    function schedule() {
+      if (cancelled) return;
+      timer = window.setTimeout(() => void tick(), last ? 30_000 : 5_000);
+    }
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [reachable, refresh]);
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
