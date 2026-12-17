@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../../components/Markdown";
-import { cancelGeneration, chatStream, respondToolApproval, speakText, stopSpeaking } from "../../lib/api";
+import { cancelGeneration, chatStream, isTauri, respondToolApproval, speakText, stopSpeaking } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase } from "../../lib/orb/signal";
 import { setVoice, useVoice } from "../../lib/settings";
@@ -108,6 +108,8 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
       language: voice.language,
       continuous: voice.continuous,
       deviceId: voice.deviceId || undefined,
+      engine: voice.engine,
+      whisperModel: voice.whisperModel,
       onFinal: (text) => {
         setInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
         inputRef.current?.focus();
@@ -531,7 +533,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
             <span className="tag">{model}</span>
             {caminhoOn && <span className="tag tag-amber">modo caminho</span>}
             <span className="composer-hint">Enter envia · Shift+Enter quebra linha</span>
-            {speechSupported() && voice.enabled && (
+            {voice.enabled && (voice.engine === "whisper" ? isTauri : speechSupported()) && (
               <button
                 type="button"
                 className={`mic${listening ? " is-on" : ""}`}

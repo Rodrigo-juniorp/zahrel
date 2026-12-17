@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { stopSpeaking } from "../../lib/api";
+import {
+  clearNvidiaKey,
+  downloadWhisperEngine,
+  downloadWhisperModel,
+  isTauri,
+  setNvidiaKey,
+  stopSpeaking,
+  whisperStatus,
+} from "../../lib/api";
 import {
   describeMicrophoneError,
   listMicrophones,
@@ -18,7 +26,7 @@ import {
   useSpeechInterim,
   useSpeechStatus,
 } from "../../lib/speech";
-import type { AppStatus, OllamaModel } from "../../lib/types";
+import type { AppStatus, OllamaModel, VoiceEngine, WhisperStatus } from "../../lib/types";
 
 function gb(size?: number): string {
   if (!size) return "—";
@@ -51,6 +59,17 @@ export function SettingsView({
   const stopMeterRef = useRef<(() => void) | null>(null);
   const micTestToken = useRef(0);
   const disposedRef = useRef(false);
+
+  // Chave NVIDIA (cofre do backend) e motor Whisper local.
+  const [nvidiaKeyInput, setNvidiaKeyInput] = useState("");
+  const [nvidiaBusy, setNvidiaBusy] = useState(false);
+  const [nvidiaMsg, setNvidiaMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [whisper, setWhisper] = useState<WhisperStatus | null>(null);
+  const [whisperBusy, setWhisperBusy] = useState<string | null>(null);
+  const [whisperProgress, setWhisperProgress] = useState(0);
+  const [whisperError, setWhisperError] = useState<string | null>(null);
+
+  const whisperReady = Boolean(whisper?.instalado && whisper.modelos.includes(voice.whisperModel));
 
   const trackInput = supportsTrackInput();
   const selectedMic = mics.find((m) => m.deviceId === voice.deviceId) ?? null;
@@ -127,6 +146,90 @@ export function SettingsView({
     }
   }
 
+  // Estado do motor/modelos Whisper locais (lê uma vez ao abrir Ajustes).
+  useEffect(() => {
+    void whisperStatus()
+      .then((st) => {
+        if (!disposedRef.current) setWhisper(st);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function refreshWhisper(): Promise<void> {
+    try {
+      setWhisper(await whisperStatus());
+    } catch {
+      // fica o último estado conhecido
+    }
+  }
+
+  async function salvarChaveNvidia(): Promise<void> {
+    const key = nvidiaKeyInput.trim();
+    if (!key || nvidiaBusy) return;
+    setNvidiaBusy(true);
+    setNvidiaMsg(null);
+    try {
+      await setNvidiaKey(key);
+      setNvidiaKeyInput("");
+      setNvidiaMsg({ ok: true, text: "Chave salva e conferida na NVIDIA. O Nemotron já aparece no seletor de modelo." });
+      onRefresh();
+    } catch (error) {
+      setNvidiaMsg({ ok: false, text: (error as Error).message ?? String(error) });
+    } finally {
+      setNvidiaBusy(false);
+    }
+  }
+
+  async function removerChaveNvidia(): Promise<void> {
+    if (nvidiaBusy) return;
+    setNvidiaBusy(true);
+    setNvidiaMsg(null);
+    try {
+      await clearNvidiaKey();
+      setNvidiaMsg({
+        ok: true,
+        text: status?.nvidiaFromEnv
+          ? "Chave salva removida. A variável de ambiente continua valendo, então o Nemotron segue ativo."
+          : "Chave removida do ZAHREL.",
+      });
+      onRefresh();
+    } catch (error) {
+      setNvidiaMsg({ ok: false, text: (error as Error).message ?? String(error) });
+    } finally {
+      setNvidiaBusy(false);
+    }
+  }
+
+  async function baixarMotorWhisper(): Promise<void> {
+    if (whisperBusy) return;
+    setWhisperBusy("motor");
+    setWhisperProgress(0);
+    setWhisperError(null);
+    try {
+      await downloadWhisperEngine((p) => setWhisperProgress(p));
+      await refreshWhisper();
+    } catch (error) {
+      setWhisperError((error as Error).message ?? String(error));
+    } finally {
+      setWhisperBusy(null);
+    }
+  }
+
+  async function baixarModeloWhisper(modelo: string): Promise<void> {
+    if (whisperBusy) return;
+    setWhisperBusy(modelo);
+    setWhisperProgress(0);
+    setWhisperError(null);
+    try {
+      await downloadWhisperModel(modelo, (p) => setWhisperProgress(p));
+      await refreshWhisper();
+    } catch (error) {
+      setWhisperError((error as Error).message ?? String(error));
+    } finally {
+      setWhisperBusy(null);
+    }
+  }
+
   // Ao abrir Ajustes: lê os microfones e acompanha conexão/remoção de aparelhos.
   // Ao sair: fecha o teste de nível e o microfone do teste de reconhecimento.
   useEffect(() => {
@@ -155,6 +258,8 @@ export function SettingsView({
       language: voice.language,
       continuous: false,
       deviceId: selectedDeviceId || undefined,
+      engine: voice.engine,
+      whisperModel: voice.whisperModel,
       onFinal: (text) => {
         setVoiceTest({ ok: true, text });
         setVoice({ permission: "granted" });
@@ -216,19 +321,63 @@ export function SettingsView({
             <p>
               {status?.nvidiaConfigured ? (
                 <>
-                  Conectado — <span className="mono">{status.nvidiaModel}</span> aparece no seletor de modelo ao lado
-                  dos locais.
+                  Conectado — os modelos Nemotron aparecem no seletor ao lado dos locais.
+                  {status.nvidiaFromEnv ? " (chave vinda da variável de ambiente)" : " (chave salva no cofre do app)"}
                 </>
               ) : (
                 <>
-                  Não configurado. Defina a variável de ambiente <code>NVIDIA_API_KEY</code> e reabra o ZAHREL para o
-                  Nemotron aparecer no seletor.
+                  Não configurado. Cole sua chave da NVIDIA abaixo (de <code>build.nvidia.com</code>) e o Nemotron
+                  aparece no seletor — sem reabrir o app. A variável <code>NVIDIA_API_KEY</code> também continua
+                  valendo.
                 </>
               )}
             </p>
+            <div className="field" style={{ marginTop: 8 }}>
+              <label htmlFor="nvidia-key">Chave NVIDIA (nvapi-...)</label>
+              <input
+                id="nvidia-key"
+                type="password"
+                autoComplete="off"
+                placeholder="nvapi-..."
+                value={nvidiaKeyInput}
+                onChange={(e) => setNvidiaKeyInput(e.target.value)}
+                disabled={!isTauri || nvidiaBusy}
+              />
+              <small>
+                A chave é conferida ao vivo na NVIDIA e guardada protegida pelo Windows (DPAPI) — só a sua conta
+                consegue abrir. Ela nunca volta para esta tela.
+              </small>
+            </div>
+            <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void salvarChaveNvidia()}
+                disabled={!isTauri || nvidiaBusy || !nvidiaKeyInput.trim()}
+              >
+                {nvidiaBusy ? "Conferindo…" : "Salvar e conferir chave"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => void removerChaveNvidia()}
+                disabled={!isTauri || nvidiaBusy || !status?.nvidiaConfigured}
+              >
+                Remover chave salva
+              </button>
+            </div>
+            {nvidiaMsg && (
+              <p
+                className="mono"
+                style={{ fontSize: "0.8125rem", marginTop: 8, color: nvidiaMsg.ok ? "var(--text-dim)" : "var(--danger)" }}
+                role="status"
+              >
+                {nvidiaMsg.text}
+              </p>
+            )}
             <small>
-              A chave fica só no backend (do ambiente), nunca na interface. Com modelo local selecionado, nada sai da
-              sua máquina.
+              Com modelo local selecionado, nada sai da sua máquina. Só as conversas com modelo{" "}
+              <span className="mono">nvidia/...</span> vão para a nuvem da NVIDIA.
             </small>
           </section>
 
@@ -313,6 +462,98 @@ export function SettingsView({
               </select>
             </div>
 
+            {/* Motor de reconhecimento: navegador (nuvem do WebView) ou Whisper local */}
+            <div style={{ marginTop: 8 }}>
+              <label htmlFor="voice-engine">Motor de reconhecimento</label>
+              <select
+                id="voice-engine"
+                value={voice.engine}
+                onChange={(e) => setVoice({ engine: e.target.value as VoiceEngine })}
+                aria-label="Motor de reconhecimento de voz"
+                style={{ marginLeft: 8, marginTop: 4 }}
+              >
+                <option value="navegador">Navegador (Web Speech, sem baixar nada)</option>
+                <option value="whisper" disabled={!isTauri}>
+                  Whisper local ({isTauri ? "100% no PC" : "só no app desktop"})
+                </option>
+              </select>
+            </div>
+
+            {voice.engine === "whisper" && (
+              <div style={{ marginTop: 8 }}>
+                <p className="mono" style={{ fontSize: "0.75rem", color: "var(--text-dim)" }}>
+                  motor whisper.cpp: {whisper?.instalado ? "instalado" : "não baixado"} · modelo(s):{" "}
+                  {whisper && whisper.modelos.length > 0 ? whisper.modelos.join(", ") : "nenhum"}
+                </p>
+                <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void baixarMotorWhisper()}
+                    disabled={!isTauri || Boolean(whisper?.instalado) || whisperBusy !== null}
+                  >
+                    {whisperBusy === "motor"
+                      ? `Baixando motor… ${Math.round(whisperProgress)}%`
+                      : whisper?.instalado
+                        ? "Motor instalado"
+                        : "Baixar motor (~9 MB)"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void baixarModeloWhisper("base")}
+                    disabled={!isTauri || whisperBusy !== null || Boolean(whisper?.modelos.includes("base"))}
+                  >
+                    {whisperBusy === "base"
+                      ? `Baixando base… ${Math.round(whisperProgress)}%`
+                      : whisper?.modelos.includes("base")
+                        ? "Modelo base baixado"
+                        : "Baixar modelo base (~141 MB)"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => void baixarModeloWhisper("small")}
+                    disabled={!isTauri || whisperBusy !== null || Boolean(whisper?.modelos.includes("small"))}
+                  >
+                    {whisperBusy === "small"
+                      ? `Baixando small… ${Math.round(whisperProgress)}%`
+                      : whisper?.modelos.includes("small")
+                        ? "Modelo small baixado"
+                        : "Baixar modelo small (~465 MB)"}
+                  </button>
+                </div>
+                {whisperBusy !== null && (
+                  <div className="mic-meter" style={{ marginTop: 8 }} aria-hidden="true">
+                    <span style={{ width: `${Math.round(whisperProgress)}%` }} />
+                  </div>
+                )}
+                {whisperError && (
+                  <p className="mono" style={{ fontSize: "0.8125rem", marginTop: 8, color: "var(--danger)" }} role="alert">
+                    {whisperError} — confira a internet e tente de novo.
+                  </p>
+                )}
+                <div style={{ marginTop: 8 }}>
+                  <label htmlFor="whisper-model">Modelo Whisper</label>
+                  <select
+                    id="whisper-model"
+                    value={voice.whisperModel}
+                    onChange={(e) => setVoice({ whisperModel: e.target.value })}
+                    aria-label="Modelo Whisper"
+                    style={{ marginLeft: 8, marginTop: 4 }}
+                  >
+                    <option value="base">base — rápido</option>
+                    <option value="small">small — mais preciso, mais lento</option>
+                  </select>
+                  {!whisperReady && (
+                    <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--warn)" }}>
+                      Baixe o motor e o modelo escolhido para o microfone funcionar neste motor.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Catálogo de microfones */}
             <div style={{ marginTop: 8 }}>
               <label htmlFor="voice-device">Microfone</label>
@@ -382,9 +623,9 @@ export function SettingsView({
                 </p>
               )}
               <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--text-dim)" }}>
-                {trackInput
+                {trackInput || voice.engine === "whisper"
                   ? "O microfone escolhido vale para o teste de nível e para o reconhecimento de voz (STT)."
-                  : "Este navegador não aceita escolher o microfone no reconhecimento: o STT usa o padrão do Windows; a escolha acima vale para o teste de nível."}
+                  : "Este navegador não aceita escolher o microfone no reconhecimento do navegador: o STT usa o padrão do Windows; a escolha acima vale para o teste de nível (o motor Whisper local sempre respeita o escolhido)."}
               </p>
             </div>
 
@@ -439,11 +680,15 @@ export function SettingsView({
                 type="button"
                 className="btn btn-sm"
                 onClick={testVoiceRecognition}
-                disabled={!speechSupported()}
+                disabled={voice.engine === "whisper" ? !whisperReady : !speechSupported()}
                 title={
-                  speechSupported()
-                    ? "Ouvir uma frase e mostrar o que foi reconhecido"
-                    : "Este navegador não expõe reconhecimento de voz"
+                  voice.engine === "whisper"
+                    ? whisperReady
+                      ? "Ouvir uma frase e mostrar o que o Whisper local entendeu"
+                      : "Baixe o motor e o modelo Whisper primeiro"
+                    : speechSupported()
+                      ? "Ouvir uma frase e mostrar o que foi reconhecido"
+                      : "Este navegador não expõe reconhecimento de voz"
                 }
               >
                 {testing ? "Parar teste" : "Testar reconhecimento"}
@@ -485,17 +730,25 @@ export function SettingsView({
                 {voiceTest.ok ? `reconhecido: “${voiceTest.text}”` : voiceTest.text}
               </p>
             )}
-            {!speechSupported() && (
+            {voice.engine === "navegador" && !speechSupported() && (
               <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--warn)" }}>
                 Este navegador/WebView não expõe reconhecimento de voz (a Web Speech API é do Chromium/Edge).
               </p>
             )}
 
-            <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--text-dim)" }}>
-              ⚠ O reconhecimento usa a Web Speech API do navegador. Nessa API o áudio é processado pelo serviço de voz
-              da Microsoft/Google — não é 100% local. A voz vem desligada por padrão; desligada, nada de áudio sai da
-              máquina. Também pode falhar em ambientes ruidosos ou com microfones incompatíveis.
-            </p>
+            {voice.engine === "whisper" ? (
+              <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--text-dim)" }}>
+                ✓ Whisper local: o áudio é transcrito no seu PC (whisper.cpp) — nada sai da máquina e funciona sem
+                internet. Fale e faça uma pausa curta no fim da frase: a pausa fecha a frase. A voz vem desligada por
+                padrão.
+              </p>
+            ) : (
+              <p className="mono" style={{ fontSize: "0.75rem", marginTop: 8, color: "var(--text-dim)" }}>
+                ⚠ O reconhecimento usa a Web Speech API do navegador. Nessa API o áudio é processado pelo serviço de voz
+                da Microsoft/Google — não é 100% local. A voz vem desligada por padrão; desligada, nada de áudio sai da
+                máquina. Também pode falhar em ambientes ruidosos ou com microfones incompatíveis.
+              </p>
+            )}
           </section>
 
           {/* Seção: Chaves de API Externas */}

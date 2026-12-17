@@ -4,10 +4,12 @@ import type {
   AIProvider,
   AppStatus,
   ChatRequest,
+  KnowledgeNote,
   OllamaModel,
   ProviderConfig,
   SkillSummary,
   StreamEvent,
+  WhisperStatus,
 } from "./types";
 
 /**
@@ -31,7 +33,9 @@ export async function appStatus(): Promise<AppStatus> {
     reachable,
     skillsRoot: "skills/",
     nvidiaConfigured: false,
+    nvidiaFromEnv: false,
     nvidiaModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    knowledgeRoot: "(somente no app desktop)",
     toolsRoot: "(somente no app desktop)",
   };
 }
@@ -92,6 +96,74 @@ export async function cancelGeneration(): Promise<void> {
   if (isTauri) {
     await invoke("cancel_generation");
   }
+}
+
+/** Salva a chave NVIDIA no cofre DPAPI do app (conferida ao vivo antes). */
+export async function setNvidiaKey(key: string): Promise<boolean> {
+  if (!isTauri) return false;
+  return invoke<boolean>("set_nvidia_key", { key });
+}
+
+/** Remove a chave salva no cofre. A do ambiente, se houver, continua valendo. */
+export async function clearNvidiaKey(): Promise<boolean> {
+  if (!isTauri) return false;
+  return invoke<boolean>("clear_nvidia_key");
+}
+
+/** Notas da base de conhecimento local. */
+export async function listKnowledgeNotes(): Promise<KnowledgeNote[]> {
+  if (!isTauri) return [];
+  return invoke<KnowledgeNote[]>("list_knowledge_notes");
+}
+
+export async function addKnowledgeNote(titulo: string, conteudo: string): Promise<KnowledgeNote> {
+  if (!isTauri) throw new Error("A base de conhecimento só existe no app desktop.");
+  return invoke<KnowledgeNote>("add_knowledge_note", { titulo, conteudo });
+}
+
+/** Importa um .md/.txt já lido pela interface (nome sanitizado no Rust). */
+export async function importKnowledgeNote(nome: string, conteudo: string): Promise<KnowledgeNote> {
+  if (!isTauri) throw new Error("A base de conhecimento só existe no app desktop.");
+  return invoke<KnowledgeNote>("import_knowledge_note", { nome, conteudo });
+}
+
+export async function deleteKnowledgeNote(arquivo: string): Promise<void> {
+  if (!isTauri) return;
+  await invoke("delete_knowledge_note", { arquivo });
+}
+
+export async function openKnowledgeFolder(): Promise<string> {
+  if (!isTauri) throw new Error("Só no app desktop.");
+  return invoke<string>("open_knowledge_folder");
+}
+
+/** Estado do motor/modelos Whisper locais. */
+export async function whisperStatus(): Promise<WhisperStatus> {
+  if (!isTauri) return { instalado: false, modelos: [] };
+  return invoke<WhisperStatus>("whisper_status");
+}
+
+export async function downloadWhisperEngine(onProgress?: (percent: number) => void): Promise<void> {
+  if (!isTauri) throw new Error("O Whisper local só funciona no app desktop.");
+  const channel = new Channel<number>();
+  channel.onmessage = (p) => onProgress?.(p);
+  await invoke("download_whisper_engine", { onEvent: channel });
+}
+
+export async function downloadWhisperModel(
+  modelo: string,
+  onProgress?: (percent: number) => void,
+): Promise<void> {
+  if (!isTauri) throw new Error("O Whisper local só funciona no app desktop.");
+  const channel = new Channel<number>();
+  channel.onmessage = (p) => onProgress?.(p);
+  await invoke("download_whisper_model", { modelo, onEvent: channel });
+}
+
+/** Transcreve um WAV 16 kHz (base64) no Whisper local. Devolve "" se mudo. */
+export async function transcribeAudio(audioBase64: string, idioma: string, modelo: string): Promise<string> {
+  if (!isTauri) throw new Error("O Whisper local só funciona no app desktop.");
+  return invoke<string>("transcribe_audio", { audioBase64, idioma, modelo });
 }
 
 /** Caminho de desenvolvimento: streaming NDJSON direto do Ollama via fetch. */

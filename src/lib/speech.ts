@@ -18,10 +18,18 @@
  * a faixa de áudio é entregue ao reconhecedor — ele ouve exatamente o aparelho
  * escolhido em Ajustes, não só o padrão do sistema. Se o WebView for antigo,
  * cai no microfone padrão (a UI de Ajustes avisa).
+ *
+ * Motor alternativo ("whisper"): grava o microfone escolhido em WAV 16 kHz
+ * (Web Audio), detecta o fim da frase pelo silêncio e transcreve no PC com
+ * whisper.cpp (backend Rust, modelo baixado sob demanda em Ajustes). Nesse
+ * motor o áudio nunca sai da máquina — sem internet, sem serviço de nuvem.
+ * A frase fechada chega pelo mesmo `onFinal`.
  */
 
 import { useSyncExternalStore } from "react";
+import { transcribeAudio } from "./api";
 import { describeMicrophoneError, openMicrophoneStream, type MicrophoneFailure } from "./microphones";
+import type { VoiceEngine } from "./types";
 
 // A lib DOM do TypeScript não declara SpeechRecognition: tipos mínimos do que
 // usamos, com o prefixo `webkit` que o Chromium expõe.
@@ -120,12 +128,18 @@ export interface ListenOptions {
   continuous: boolean;
   /** Microfone escolhido em Ajustes; vazio/ausente = padrão do sistema. */
   deviceId?: string;
+  /** Motor de STT: "navegador" (Web Speech) ou "whisper" (local). */
+  engine?: VoiceEngine;
+  /** Modelo Whisper quando `engine === "whisper"`: "base" ou "small". */
+  whisperModel?: string;
   /** Cada trecho finalizado pelo reconhecedor (frase fechada). */
   onFinal: (text: string) => void;
   onError?: (message: string, code: string) => void;
 }
 
-let status: SpeechStatus = speechSupported() ? "idle" : "unsupported";
+// Começa em "idle" mesmo sem Web Speech: o motor Whisper local dispensa a API
+// do navegador, e o caminho do navegador confere o suporte ao iniciar.
+let status: SpeechStatus = "idle";
 let interim = "";
 /** O usuário quer o microfone ligado agora? */
 let want = false;
@@ -139,6 +153,8 @@ let micStream: MediaStream | null = null;
 let micDeviceId = "";
 /** Invalida aberturas assíncronas de microfone que ficaram obsoletas. */
 let openToken = 0;
+/** Encerra a captura do motor Whisper (áudio + contexto), se houver uma. */
+let whisperStop: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -174,6 +190,9 @@ function stopMicStream(): void {
 function teardown(): void {
   want = false;
   openToken += 1;
+  const paraWhisper = whisperStop;
+  whisperStop = null;
+  paraWhisper?.();
   if (restartTimer !== null) {
     window.clearTimeout(restartTimer);
     restartTimer = null;
@@ -357,11 +376,203 @@ function spawnRecognition(track: MediaStreamTrack | null): void {
   }
 }
 
+// --- Motor Whisper local ----------------------------------------------------
+// Grava em WAV 16 kHz mono, fecha a frase após ~0,9 s de silêncio (depois de
+// ter ouvido voz) e transcreve no PC via backend Rust. O áudio nunca sai daqui.
+
+const WHISPER_SAMPLE_RATE = 16_000;
+const WHISPER_SILENCE_MS = 900;
+const WHISPER_SPEECH_RMS = 0.02;
+const WHISPER_SILENCE_RMS = 0.012;
+const WHISPER_MAX_MS = 60_000;
+
+function encodeWavPcm16(samples: Float32Array, sampleRate: number): Uint8Array {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+  }
+  return new Uint8Array(buffer);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+function resample16k(input: Float32Array, fromRate: number): Float32Array {
+  if (fromRate === WHISPER_SAMPLE_RATE) return input;
+  const ratio = fromRate / WHISPER_SAMPLE_RATE;
+  const outLen = Math.max(1, Math.floor(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const pos = i * ratio;
+    const j = Math.floor(pos);
+    const frac = pos - j;
+    const a = input[j] ?? 0;
+    const b = input[Math.min(j + 1, input.length - 1)] ?? 0;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+function startWhisperCapture(options: ListenOptions, stream: MediaStream): void {
+  const Ctx =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) {
+    for (const track of stream.getTracks()) track.stop();
+    want = false;
+    keepError = true;
+    setStatus("error");
+    options.onError?.("Este navegador não expõe áudio para o Whisper local.", "unsupported");
+    return;
+  }
+
+  const ctx = new Ctx({ sampleRate: WHISPER_SAMPLE_RATE });
+  void ctx.resume().catch(() => {});
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(4096, 1, 1);
+
+  let chunks: Float32Array[] = [];
+  let totalSamples = 0;
+  let speechSeen = false;
+  let silenceMs = 0;
+  let startedAt = performance.now();
+  let transcribing = false;
+  let stopped = false;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    processor.onaudioprocess = null;
+    try {
+      source.disconnect();
+      processor.disconnect();
+    } catch {
+      // já encerrado
+    }
+    void ctx.close().catch(() => {});
+    for (const track of stream.getTracks()) track.stop();
+  };
+  whisperStop = stop;
+
+  const finalize = () => {
+    if (totalSamples === 0 || transcribing) return;
+    transcribing = true;
+    const merged = new Float32Array(totalSamples);
+    let offset = 0;
+    for (const part of chunks) {
+      merged.set(part, offset);
+      offset += part.length;
+    }
+    chunks = [];
+    totalSamples = 0;
+    speechSeen = false;
+    silenceMs = 0;
+    startedAt = performance.now();
+
+    const base64 = bytesToBase64(encodeWavPcm16(merged, WHISPER_SAMPLE_RATE));
+    transcribeAudio(base64, options.language, options.whisperModel ?? "base")
+      .then((text) => {
+        if (stopped) return;
+        const clean = text.trim();
+        if (clean) options.onFinal(clean);
+        transcribing = false;
+        if (!options.continuous) stopListening();
+      })
+      .catch((error: unknown) => {
+        if (stopped) return;
+        transcribing = false;
+        options.onError?.(
+          `Falha ao transcrever com o Whisper local: ${(error as Error)?.message ?? String(error)}`,
+          "whisper-failed",
+        );
+        if (!options.continuous) stopListening();
+      });
+  };
+
+  processor.onaudioprocess = (event) => {
+    if (stopped || transcribing) return;
+    const raw = event.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < raw.length; i += 1) sum += raw[i] * raw[i];
+    const rms = Math.sqrt(sum / Math.max(1, raw.length));
+    const chunk = resample16k(Float32Array.from(raw), ctx.sampleRate);
+    chunks.push(chunk);
+    totalSamples += chunk.length;
+
+    if (rms > WHISPER_SPEECH_RMS) {
+      speechSeen = true;
+      silenceMs = 0;
+    } else if (speechSeen && rms <= WHISPER_SILENCE_RMS) {
+      silenceMs += (raw.length / ctx.sampleRate) * 1000;
+    }
+
+    if (speechSeen && silenceMs >= WHISPER_SILENCE_MS) finalize();
+    else if (performance.now() - startedAt >= WHISPER_MAX_MS) finalize();
+  };
+
+  source.connect(processor);
+  processor.connect(ctx.destination);
+  setStatus("listening");
+}
+
+function startWhisper(options: ListenOptions): void {
+  teardown();
+  handlers = options;
+  want = true;
+  keepError = false;
+  setStatus("starting");
+  const token = ++openToken;
+  void openMicrophoneStream(options.deviceId || undefined)
+    .then((stream) => {
+      if (token !== openToken || !want || handlers !== options) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      startWhisperCapture(options, stream);
+    })
+    .catch((error: unknown) => {
+      if (token !== openToken || !want || handlers !== options) return;
+      const failure = describeMicrophoneError(error);
+      want = false;
+      keepError = true;
+      setStatus("error");
+      options.onError?.(failure.message, failure.code);
+    });
+}
+
 /**
  * Abre o microfone e entrega os trechos reconhecidos em `onFinal`. Se já
  * houver sessão ativa, ela é trocada por esta.
  */
 export function startListening(options: ListenOptions): void {
+  if (options.engine === "whisper") {
+    startWhisper(options);
+    return;
+  }
   if (!speechSupported()) {
     setStatus("unsupported");
     options.onError?.("Este navegador não expõe reconhecimento de voz.", "unsupported");

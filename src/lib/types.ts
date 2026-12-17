@@ -57,9 +57,30 @@ export interface AppStatus {
   reachable: boolean;
   skillsRoot: string;
   nvidiaConfigured: boolean;
+  /** Chave veio da variável de ambiente (prioridade sobre o cofre do app). */
+  nvidiaFromEnv: boolean;
   nvidiaModel: string;
+  knowledgeRoot: string;
   toolsRoot: string;
 }
+
+/** Uma nota da base de conhecimento local (arquivo .md/.txt do usuário). */
+export interface KnowledgeNote {
+  arquivo: string;
+  titulo: string;
+  caracteres: number;
+  previa: string;
+}
+
+/** Motor Whisper local presente? (baixado sob demanda, fora do instalador) */
+export interface WhisperStatus {
+  instalado: boolean;
+  /** Modelos já baixados: "base" | "small". */
+  modelos: string[];
+}
+
+/** Motor de reconhecimento de voz escolhido em Ajustes. */
+export type VoiceEngine = "navegador" | "whisper";
 
 export interface Session {
   id: string;

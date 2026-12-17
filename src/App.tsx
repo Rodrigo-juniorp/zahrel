@@ -3,6 +3,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { Sidebar, type View } from "./components/Sidebar";
 import { AgentsView } from "./features/agents/AgentsView";
 import { ChatView } from "./features/chat/ChatView";
+import { KnowledgeView } from "./features/knowledge/KnowledgeView";
 import { NucleoView } from "./features/nucleo/NucleoView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { SkillsView } from "./features/skills/SkillsView";
@@ -129,7 +130,7 @@ export default function App() {
       keywords: "biblia devocional reflexao fe",
       run: () => useAgent(caminhoOn ? "zahrel" : "caminho"),
     },
-    ...(["chat", "nucleo", "agents", "skills", "settings"] as View[]).map((target) => ({
+    ...(["chat", "nucleo", "agents", "skills", "knowledge", "settings"] as View[]).map((target) => ({
       id: `ir-${target}`,
       group: "Navegar",
       label: `Ir para ${LABELS[target]}`,
@@ -178,6 +179,7 @@ export default function App() {
         )}
         {view === "agents" && <AgentsView agents={agents} onUse={useAgent} onModeChange={setAgenteModo} />}
         {view === "skills" && <SkillsView skills={skills} root={status?.skillsRoot ?? "skills/"} />}
+        {view === "knowledge" && <KnowledgeView root={status?.knowledgeRoot} />}
         {view === "settings" && (
           <SettingsView
             status={status}
@@ -227,5 +229,6 @@ const LABELS: Record<View, string> = {
   nucleo: "Núcleo",
   agents: "Agentes",
   skills: "Skills",
+  knowledge: "Conhecimento",
   settings: "Ajustes",
 };

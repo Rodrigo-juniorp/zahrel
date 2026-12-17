@@ -9,7 +9,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import type { VoiceConfig } from "./types";
+import type { VoiceConfig, VoiceEngine } from "./types";
 
 export const SETTINGS_KEY = "zahrel.settings.v2";
 
@@ -19,6 +19,10 @@ export interface VoiceSettings extends VoiceConfig {
   speakReplies: boolean;
   /** `deviceId` do microfone escolhido no catálogo; "" = padrão do sistema. */
   deviceId: string;
+  /** Motor de STT: Web Speech do navegador ou Whisper local (whisper.cpp). */
+  engine: VoiceEngine;
+  /** Modelo Whisper escolhido: "base" (rápido) ou "small" (mais preciso). */
+  whisperModel: string;
 }
 
 export interface ProviderSettings {
@@ -39,6 +43,8 @@ export const DEFAULT_VOICE: VoiceSettings = {
   language: "pt-BR",
   speakReplies: false,
   deviceId: "",
+  engine: "navegador",
+  whisperModel: "base",
 };
 
 export const DEFAULT_PROVIDERS: ProviderSettings = {

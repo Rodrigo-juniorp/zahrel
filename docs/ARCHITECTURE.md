@@ -34,6 +34,15 @@ Se a UI precisar ser reescrita amanhã, os agentes, skills, histórico e provedo
 | `list_skills` | — | `SkillSummary[]` |
 | `chat_stream` | `ChatRequest` + `Channel<StreamEvent>` | `()` |
 | `cancel_generation` | — | `()` |
+| `set_nvidia_key` / `clear_nvidia_key` | `key` | `bool` (chave no cofre DPAPI, nunca sai do backend) |
+| `list_knowledge_notes` | — | `KnowledgeNote[]` |
+| `add_knowledge_note` | `titulo`, `conteudo` | `KnowledgeNote` |
+| `import_knowledge_note` | `nome`, `conteudo` | `KnowledgeNote` |
+| `delete_knowledge_note` | `arquivo` | `()` |
+| `open_knowledge_folder` | — | `string` (caminho aberto no Explorador) |
+| `whisper_status` | — | `{ instalado, modelos[] }` |
+| `download_whisper_engine` / `download_whisper_model` | `Channel<f64>` (%) | `()` (download sob demanda) |
+| `transcribe_audio` | `audioBase64`, `idioma`, `modelo` | `string` (texto reconhecido) |
 
 `StreamEvent` é uma união discriminada por `type`: `start`, `token`, `done`, `error`. O `token` carrega `thinking: bool` para separar raciocínio de resposta.
 
@@ -145,9 +154,12 @@ Coexistem dois orbes nessa tela (sidebar + hero). Medido com `gl.finish()`: o he
 
 Responsivo: até 1100 px de janela a tela vira coluna única (núcleo em cima, transcrição abaixo, painel Sistema oculto, relógio oculto) — na janela padrão de 1196 px as três colunas cabem (944 px livres para ~844 px mínimos).
 
-## Voz (Web Speech API)
+## Voz (dois motores de STT)
 
-Voz é uma etapa própria, sem servidor Python: usa o reconhecedor do próprio WebView2/Chromium (STT) e a síntese do sistema (TTS). Nada é baixado.
+Voz é uma etapa própria, sem servidor Python. Há dois motores de entrada (STT) escolhíveis em Ajustes → Voz (`VoiceSettings.engine`), com a mesma promessa de nunca enviar sozinho:
+
+- **`navegador`** — reconhecedor do próprio WebView2/Chromium (Web Speech API). Nada é baixado, mas o áudio é processado pelo serviço de voz do fabricante.
+- **`whisper`** — whisper.cpp local (backend Rust, `whisper.rs`): grava WAV 16 kHz no PC, detecta o fim da frase pelo silêncio e transcreve na máquina. Motor (~9 MB) e modelo (`base` ~141 MB / `small` ~465 MB) são baixados sob demanda em Ajustes, com progresso — o instalador continua ~2 MB. Medido no i7-4770 da máquina de referência: `base` ~3 s/frase, `small` ~13 s/frase.
 
 **Entrada (STT)** — `src/lib/speech.ts`:
 
@@ -164,7 +176,18 @@ Voz é uma etapa própria, sem servidor Python: usa o reconhecedor do próprio W
 
 **Configuração compartilhada** — `src/lib/settings.ts` é a fonte única de `voice` (enabled, language, continuous, speakReplies, permission, deviceId) e `providers`, persistida em `zahrel.settings.v2` no formato antigo (`voiceConfig`/`providerConfigs`) e observável com `useSyncExternalStore`. Antes cada tela guardava a sua cópia e só Ajustes lia o armazenamento — o idioma escolhido nunca chegava ao chat.
 
-**Privacidade — o limite real**: na Web Speech API o áudio é processado pelo serviço de voz do fabricante do navegador (Microsoft/Google), não no PC. O app avisa isso explicitamente em Ajustes e mantém a voz desligada por padrão. Quem precisa de STT 100% local teria de embutir um modelo (ex.: whisper.cpp), o que conflita com o alvo de ~2 MB — decisão adiada de propósito.
+**Privacidade — o limite real**: na Web Speech API o áudio é processado pelo serviço de voz do fabricante do navegador (Microsoft/Google), não no PC. O app avisa isso explicitamente em Ajustes e mantém a voz desligada por padrão. O motor **`whisper`** resolve o limite sem pesar o instalador: o modelo é baixado uma vez, sob demanda, para a pasta de dados do app (`%APPDATA%\app.zahrel.desktop\whisper`) e a transcrição roda 100% na máquina.
+
+## Nemotron via NVIDIA NIM (chave no cofre)
+
+- **Modelos**: com a chave presente, o seletor ganha os cinco Nemotron verificados no catálogo da NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b` — padrão —, `lightning-30b-a3b`, `nano-omni-30b-a3b-reasoning`, `ultra-550b-a55b`, `bolt-e4b`). Qualquer `model` começando com `nvidia/` (`nvidia.rs::is_nvidia_model`) roteia para a NIM; o resto vai ao Ollama. A NIM não expõe modelo de ASR no catálogo — por isso o STT local é whisper.cpp, não nuvem.
+- **Chave**: `NVIDIA_API_KEY`/`ZAHREL_NVIDIA_API_KEY` (ambiente) continuam valendo e têm prioridade. Sem ambiente, Ajustes → "Salvar e conferir chave" grava a chave protegida com **DPAPI** do usuário atual (`secret.rs`, `CryptProtectData`/`CryptUnprotectData` via `crypt32`): o arquivo `nvidia_key.bin` nunca contém a chave em texto puro e só a mesma conta do Windows abre. A chave é conferida ao vivo (`GET /models`) antes de salvar e **nunca volta para a interface** — `app_status` só diz `nvidiaConfigured`/`nvidiaFromEnv`, e a chave vigente vive num `Mutex` no estado para trocar sem reabrir o app.
+
+## Base de conhecimento (notas do usuário)
+
+- **Onde**: arquivos `.md`/`.markdown`/`.txt` em `%APPDATA%\app.zahrel.desktop\conhecimento` (`ZAHREL_KNOWLEDGE_DIR` sobrescreve). A tela **Conhecimento** cria/importa/remove notas; título vira nome de arquivo seguro (`slug`), importação nunca sai da pasta nem sobrescreve (sufixo `-2`, `-3`…), teto de 200 mil caracteres por nota.
+- **Como alimenta**: a cada `chat_stream`, o backend busca os trechos mais relevantes para a **última pergunta do usuário** e injeta só esses trechos (teto ~3.000 caracteres) no system prompt, depois das skills `always: true` — vale para Ollama e Nemotron, sem parâmetro novo na UI.
+- **Busca**: lexical BM25 sem dependências (`knowledge.rs`): normaliza acento/caixa (inclui NFD), remove palavras vazias pt/en, quebra em blocos de ~1.100 caracteres e pontua com título pesado. Não é semântica: pergunta e nota precisam compartilhar termos. Em troca não há índice persistido — relê a pasta (até 200 notas/2 MB) a cada mensagem.
 
 ## Decisões e consequências
 

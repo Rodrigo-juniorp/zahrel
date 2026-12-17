@@ -966,6 +966,17 @@
     color: var(--text);
   }
 
+  .field textarea {
+    padding: var(--sp-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    resize: vertical;
+    min-height: 96px;
+  }
+
   .field small {
     color: var(--text-faint);
     font-size: var(--text-xs);

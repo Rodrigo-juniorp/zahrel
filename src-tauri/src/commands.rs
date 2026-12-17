@@ -1,8 +1,11 @@
+use crate::knowledge::{self, KnowledgeNote};
 use crate::nvidia;
 use crate::ollama::{self, ChatMessage, ChatRequest, OllamaModel, StreamEvent, ToolCall};
 use crate::persona::{self, AgentPreset};
+use crate::secret;
 use crate::skills::{self, SkillSummary};
 use crate::tools;
+use crate::whisper;
 use crate::AppState;
 use serde::Serialize;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,9 +25,17 @@ pub struct AppStatus {
     pub skills_root: String,
     /// Há chave NVIDIA configurada (o valor nunca sai do backend).
     pub nvidia_configured: bool,
+    /// A chave veio da variável de ambiente (prioridade sobre o cofre).
+    pub nvidia_from_env: bool,
     pub nvidia_model: String,
+    /// Pasta das notas do usuário (base de conhecimento local).
+    pub knowledge_root: String,
     /// Pasta onde as ferramentas de código podem atuar.
     pub tools_root: String,
+}
+
+fn nvidia_key_now(state: &AppState) -> Option<String> {
+    state.nvidia_key.lock().expect("mutex da chave NVIDIA").clone()
 }
 
 #[tauri::command]
@@ -34,8 +45,10 @@ pub async fn app_status(state: State<'_, AppState>) -> Result<AppStatus, String>
         ollama_base: state.ollama_base.clone(),
         reachable: ollama::is_reachable(&state.http, &state.ollama_base).await,
         skills_root: state.skills_root.to_string_lossy().to_string(),
-        nvidia_configured: state.nvidia_key.is_some(),
+        nvidia_configured: nvidia_key_now(&state).is_some(),
+        nvidia_from_env: crate::resolve_nvidia_key().is_some(),
         nvidia_model: nvidia::NEMOTRON_MODEL.to_string(),
+        knowledge_root: state.knowledge_root.display().to_string(),
         tools_root: state.project_root.display().to_string(),
     })
 }
@@ -46,16 +59,18 @@ pub async fn list_models(state: State<'_, AppState>) -> Result<Vec<OllamaModel>,
     let mut models = ollama::list_models(&state.http, &state.ollama_base)
         .await
         .unwrap_or_default();
-    if state.nvidia_key.is_some() {
-        models.push(OllamaModel {
-            name: nvidia::NEMOTRON_MODEL.to_string(),
-            size: 0,
-            details: Some(ollama::ModelDetails {
-                family: Some("nvidia-nim (nuvem)".to_string()),
-                parameter_size: Some("120B".to_string()),
-                quantization_level: None,
-            }),
-        });
+    if nvidia_key_now(&state).is_some() {
+        for (id, tamanho) in nvidia::NEMOTRON_MODELS {
+            models.push(OllamaModel {
+                name: id.to_string(),
+                size: 0,
+                details: Some(ollama::ModelDetails {
+                    family: Some("nvidia-nim (nuvem)".to_string()),
+                    parameter_size: Some(tamanho.to_string()),
+                    quantization_level: None,
+                }),
+            });
+        }
     }
     Ok(models)
 }
@@ -152,6 +167,24 @@ pub async fn chat_stream(
         });
     }
 
+    // Alimenta com a base de conhecimento do usuário: busca os trechos das
+    // notas mais relevantes para a última pergunta e injeta só esses trechos
+    // (vale para Ollama e Nemotron). Sem termo em comum, nada entra.
+    let ultima_pergunta = request
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
+    if let Some(bloco) = knowledge::context_for(&state.knowledge_root, &ultima_pergunta, 3_000) {
+        let bloco = format!("\n\n{bloco}");
+        request.system = Some(match request.system {
+            Some(atual) if !atual.trim().is_empty() => format!("{atual}{bloco}"),
+            _ => bloco.trim_start().to_string(),
+        });
+    }
+
     let tools_defs = if request.tools_enabled {
         let nota = "\n\nFerramentas ligadas: você pode listar, ler e buscar arquivos do \
             projeto e, com aprovação do usuário, editar, escrever e rodar comandos. \
@@ -178,17 +211,18 @@ pub async fn chat_stream(
             tools_enabled: request.tools_enabled,
         };
 
-        let outcome = if round_request.model == nvidia::NEMOTRON_MODEL {
-            let Some(key) = state.nvidia_key.as_deref() else {
-                return Err(format!(
+        let outcome = if nvidia::is_nvidia_model(&round_request.model) {
+            let Some(key) = nvidia_key_now(&state) else {
+                return Err(
                     "Modelo de nuvem selecionado, mas a chave NVIDIA não está configurada. \
-                     Defina a variável de ambiente NVIDIA_API_KEY e reabra o ZAHREL."
-                ));
+                     Cole a chave em Ajustes → Reforço em nuvem (NVIDIA NIM)."
+                        .to_string(),
+                );
             };
             nvidia::chat(
                 &state.http,
                 &state.nvidia_base,
-                key,
+                &key,
                 &round_request,
                 tools_defs.clone(),
                 state.cancel.as_ref(),
@@ -251,6 +285,138 @@ pub async fn chat_stream(
 #[tauri::command]
 pub fn cancel_generation(state: State<'_, AppState>) {
     state.cancel.store(true, Ordering::Relaxed);
+}
+
+/// --- Chave NVIDIA (cofre DPAPI) -------------------------------------------
+/// A chave viaja da UI só para cá, é conferida ao vivo na NIM e gravada
+/// protegida pelo DPAPI do usuário atual. Nunca volta para a interface.
+
+#[tauri::command]
+pub async fn set_nvidia_key(state: State<'_, AppState>, key: String) -> Result<bool, String> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Err("Cole a chave da NVIDIA primeiro (começa com nvapi-). Pegue em build.nvidia.com.".to_string());
+    }
+    if key.len() < 20 {
+        return Err("Essa chave parece curta demais para uma chave NVIDIA — confira se colou inteira.".to_string());
+    }
+
+    let url = format!("{}/models", state.nvidia_base.trim_end_matches('/'));
+    let response = state
+        .http
+        .get(&url)
+        .header("Authorization", format!("Bearer {key}"))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("não consegui falar com a NVIDIA para conferir a chave: {e}"))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detalhe = response.text().await.unwrap_or_default();
+        let detalhe: String = detalhe.chars().take(300).collect();
+        return Err(format!(
+            "A NVIDIA recusou a chave ({status}). Confira se colou a chave certa: {detalhe}"
+        ));
+    }
+
+    secret::save_key(&state.data_dir, &key)?;
+    // Ambiente continua tendo prioridade enquanto existir.
+    let vigente = crate::resolve_nvidia_key().or(Some(key));
+    *state.nvidia_key.lock().expect("mutex da chave NVIDIA") = vigente;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn clear_nvidia_key(state: State<'_, AppState>) -> Result<bool, String> {
+    secret::remove_key(&state.data_dir)?;
+    *state.nvidia_key.lock().expect("mutex da chave NVIDIA") = crate::resolve_nvidia_key();
+    Ok(true)
+}
+
+/// --- Base de conhecimento (notas do usuário) -------------------------------
+
+#[tauri::command]
+pub fn list_knowledge_notes(state: State<'_, AppState>) -> Vec<KnowledgeNote> {
+    knowledge::list_notes(&state.knowledge_root)
+}
+
+#[tauri::command]
+pub fn add_knowledge_note(
+    state: State<'_, AppState>,
+    titulo: String,
+    conteudo: String,
+) -> Result<KnowledgeNote, String> {
+    knowledge::add_note(&state.knowledge_root, &titulo, &conteudo)
+}
+
+#[tauri::command]
+pub fn import_knowledge_note(
+    state: State<'_, AppState>,
+    nome: String,
+    conteudo: String,
+) -> Result<KnowledgeNote, String> {
+    knowledge::import_note(&state.knowledge_root, &nome, &conteudo)
+}
+
+#[tauri::command]
+pub fn delete_knowledge_note(state: State<'_, AppState>, arquivo: String) -> Result<(), String> {
+    knowledge::remove_note(&state.knowledge_root, &arquivo)
+}
+
+#[tauri::command]
+pub fn open_knowledge_folder(state: State<'_, AppState>) -> Result<String, String> {
+    knowledge::open_folder(&state.knowledge_root)
+}
+
+/// --- Whisper local (STT) ----------------------------------------------------
+
+#[tauri::command]
+pub fn whisper_status(state: State<'_, AppState>) -> whisper::WhisperStatus {
+    whisper::status(&state.whisper_root)
+}
+
+#[tauri::command]
+pub async fn download_whisper_engine(
+    state: State<'_, AppState>,
+    on_event: Channel<f64>,
+) -> Result<(), String> {
+    let client = state.http.clone();
+    let root = state.whisper_root.clone();
+    let canal = on_event.clone();
+    whisper::download_engine(&client, &root, move |progresso| {
+        let _ = canal.send(progresso);
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn download_whisper_model(
+    state: State<'_, AppState>,
+    modelo: String,
+    on_event: Channel<f64>,
+) -> Result<(), String> {
+    let client = state.http.clone();
+    let root = state.whisper_root.clone();
+    let canal = on_event.clone();
+    whisper::download_model(&client, &root, &modelo, move |progresso| {
+        let _ = canal.send(progresso);
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn transcribe_audio(
+    state: State<'_, AppState>,
+    audio_base64: String,
+    idioma: String,
+    modelo: String,
+) -> Result<String, String> {
+    let root = state.whisper_root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        whisper::transcribe_sync(&root, &modelo, &idioma, &audio_base64)
+    })
+    .await
+    .map_err(|e| format!("falha ao transcrever o áudio: {e}"))?
 }
 
 /// Responde a um pedido de aprovação de ferramenta vindo da UI.

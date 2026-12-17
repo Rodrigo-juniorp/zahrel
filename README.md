@@ -119,7 +119,7 @@ description: Revisa código com foco em entrada não confiável e segredos.
 
 ## Estado atual
 
-Funciona: conversa com streaming via Ollama (perfil de precisão: temperatura 0,1, contexto 4096, raciocínio do Qwen desligável) e, opcionalmente, Nemotron via NVIDIA NIM quando `NVIDIA_API_KEY` está definida; seleção de modelo e agente, Modo Caminho, leitura de skills da pasta `skills/` (corpo injetado no prompt quando `always: true`), ferramentas de código com aprovação do usuário presas à pasta do projeto, histórico local, orbe neural que reage ao estado da conversa, tela Núcleo em HUD com anéis orbitais ao redor do orbe e paleta de comandos (`Ctrl+K`).
+Funciona: conversa com streaming via Ollama (perfil de precisão: temperatura 0,1, contexto 4096, raciocínio do Qwen desligável) e, opcionalmente, cinco modelos Nemotron via NVIDIA NIM — cole a chave em Ajustes (cofre DPAPI do Windows) ou defina `NVIDIA_API_KEY`; seleção de modelo e agente, Modo Caminho, leitura de skills da pasta `skills/` (corpo injetado no prompt quando `always: true`), **base de conhecimento** própria na tela Conhecimento (trechos relevantes das suas notas entram no contexto de todos os modelos), **voz** com dois motores de reconhecimento — Web Speech do navegador ou **Whisper local** 100% no PC (motor/modelo baixados sob demanda em Ajustes → Voz) —, ferramentas de código com aprovação do usuário presas à pasta do projeto, histórico local, orbe neural que reage ao estado da conversa, tela Núcleo em HUD com anéis orbitais ao redor do orbe e paleta de comandos (`Ctrl+K`).
 
 Ainda não existe: criação de agente pela interface, ferramentas web, SQLite, importação de skill por URL, assinatura de skill.
 

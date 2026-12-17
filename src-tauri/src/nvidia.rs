@@ -2,8 +2,9 @@
 //!
 //! O modelo padrão é o mesmo que já está configurado no Epaminondas Hub
 //! (`nvidia/nemotron-3.5-super-vl-120b-a12b`). A chave vem da variável de
-//! ambiente `NVIDIA_API_KEY` (ou `ZAHREL_NVIDIA_API_KEY`) e nunca é
-//! devolvida ao frontend — a UI só sabe se está configurada ou não.
+//! ambiente `NVIDIA_API_KEY` (ou `ZAHREL_NVIDIA_API_KEY`) ou do cofre DPAPI
+//! do app (ver `secret.rs`) e nunca é devolvida ao frontend — a UI só sabe
+//! se está configurada ou não.
 
 use crate::ollama::{precision_temperature, ChatOutcome, ChatRequest, StreamEvent, ToolCall};
 use futures_util::StreamExt;
@@ -13,6 +14,21 @@ use std::time::Instant;
 
 pub const NEMOTRON_MODEL: &str = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 pub const DEFAULT_BASE: &str = "https://integrate.api.nvidia.com/v1";
+
+/// Nemotron verificados no catálogo da NIM (responderam 200 num chat real).
+/// (id, tamanho aproximado para exibir no seletor)
+pub const NEMOTRON_MODELS: &[(&str, &str)] = &[
+    ("nvidia/nemotron-3.5-super-vl-120b-a12b", "120B"),
+    ("nvidia/nemotron-3.5-lightning-30b-a3b", "30B"),
+    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "30B"),
+    ("nvidia/nemotron-3-ultra-550b-a55b", "550B"),
+    ("nvidia/nemotron-3.5-bolt-e4b", "4B"),
+];
+
+/// Qualquer modelo `nvidia/...` vai para a NIM; o resto vai para o Ollama.
+pub fn is_nvidia_model(model: &str) -> bool {
+    model.starts_with("nvidia/")
+}
 
 #[derive(Debug, Default)]
 struct Frag {
@@ -141,7 +157,7 @@ where
         let detail = response.text().await.unwrap_or_default();
         let detail: String = detail.chars().take(600).collect();
         return Err(format!(
-            "NVIDIA NIM respondeu {status}: {detail} (confira a chave NVIDIA_API_KEY e o modelo {NEMOTRON_MODEL})"
+            "NVIDIA NIM respondeu {status}: {detail} (confira a chave em Ajustes → Reforço em nuvem e o modelo {NEMOTRON_MODEL})"
         ));
     }
 

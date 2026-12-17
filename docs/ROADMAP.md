@@ -17,6 +17,9 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 - [x] Orbe neural em WebGL2 reagindo ao estado do chat
 - [x] Paleta de comandos (Ctrl+K)
 - [x] Tela Núcleo (HUD): anéis orbitais, splash de abertura, painéis recolhíveis
+- [x] Chave NVIDIA no cofre DPAPI do app + 5 modelos Nemotron no seletor (Ajustes → Reforço em nuvem)
+- [x] Base de conhecimento local (tela Conhecimento, busca BM25 injetada no prompt de todos os modelos)
+- [x] STT 100% local com whisper.cpp (motor/modelo baixados sob demanda em Ajustes → Voz)
 
 ## Etapa 2 — Agentes editáveis
 
@@ -43,7 +46,7 @@ Cada etapa termina com algo usável, não com metade de duas coisas.
 ## Etapa 5 — Alcance
 
 - [ ] Provedores opcionais: OpenAI-compatível, OpenRouter
-- [ ] Chave no cofre do SO (`keyring`), nunca em JSON
+- [x] Chave no cofre do SO — DPAPI para a chave NVIDIA (`secret.rs`); demais provedores ainda não
 - [ ] Embeddings locais para memória
 - [ ] Roteador de modelo por tarefa (código, raciocínio, resumo)
 

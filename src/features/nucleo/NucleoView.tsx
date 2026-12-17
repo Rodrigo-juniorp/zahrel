@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Orb } from "../../components/Orb";
-import { cancelGeneration, chatStream } from "../../lib/api";
+import { cancelGeneration, chatStream, isTauri } from "../../lib/api";
 import { ERROR_MS } from "../../lib/orb/params";
 import { setOrbPhase, useOrbPhase } from "../../lib/orb/signal";
 import { useVoice } from "../../lib/settings";
@@ -115,6 +115,8 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
       language: voice.language,
       continuous: voice.continuous,
       deviceId: voice.deviceId || undefined,
+      engine: voice.engine,
+      whisperModel: voice.whisperModel,
       onFinal: (text) => {
         setDraft((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
         inputRef.current?.focus();
@@ -337,7 +339,7 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
           placeholder="Digite um comando…"
           autoComplete="off"
         />
-        {speechSupported() && voice.enabled && (
+        {voice.enabled && (voice.engine === "whisper" ? isTauri : speechSupported()) && (
           <button
             type="button"
             className={`hud-mic${listening ? " is-on" : ""}`}

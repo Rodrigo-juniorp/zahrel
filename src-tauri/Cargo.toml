@@ -29,6 +29,10 @@ reqwest = { version = "0.12", default-features = false, features = [
   "rustls-tls",
 ] }
 futures-util = "0.3"
+# Base64 do áudio gravado (WAV) enviado ao Whisper local.
+base64 = "0.22"
+# Extração do pacote do whisper.cpp baixado sob demanda (não vai no instalador).
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 codegen-units = 1

@@ -4,7 +4,7 @@ import { useOrbPhase } from "../lib/orb/signal";
 import type { AppStatus } from "../lib/types";
 import { Orb } from "./Orb";
 
-export type View = "chat" | "nucleo" | "agents" | "skills" | "settings";
+export type View = "chat" | "nucleo" | "agents" | "skills" | "knowledge" | "settings";
 
 const ICONS: Record<View, JSX.Element> = {
   chat: (
@@ -29,6 +29,12 @@ const ICONS: Record<View, JSX.Element> = {
       <path d="M12 3.5 14.6 9l6 .8-4.4 4.2 1.1 5.9L12 17.1 6.7 19.9l1.1-5.9L3.4 9.8l6-.8z" strokeLinejoin="round" />
     </svg>
   ),
+  knowledge: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" strokeLinecap="round" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" strokeLinejoin="round" />
+    </svg>
+  ),
   settings: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
       <circle cx="12" cy="12" r="3" />
@@ -42,6 +48,7 @@ const LABELS: Record<View, string> = {
   nucleo: "Núcleo",
   agents: "Agentes",
   skills: "Skills",
+  knowledge: "Conhecimento",
   settings: "Ajustes",
 };
 
