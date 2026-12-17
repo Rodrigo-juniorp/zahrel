@@ -841,6 +841,22 @@
     color: var(--danger);
   }
 
+  .mic-meter {
+    height: 6px;
+    max-width: 360px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+
+  .mic-meter span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--amber-dim), var(--amber));
+    transition: width 80ms linear;
+  }
+
   /* ------------------------------ Paginas (cards) ---------------------------- */
 
   .page {

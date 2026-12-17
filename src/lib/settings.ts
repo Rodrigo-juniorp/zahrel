@@ -17,6 +17,8 @@ export const SETTINGS_KEY = "zahrel.settings.v2";
 export interface VoiceSettings extends VoiceConfig {
   /** Ler a resposta em voz alta quando a geração termina (TTS). */
   speakReplies: boolean;
+  /** `deviceId` do microfone escolhido no catálogo; "" = padrão do sistema. */
+  deviceId: string;
 }
 
 export interface ProviderSettings {
@@ -36,6 +38,7 @@ export const DEFAULT_VOICE: VoiceSettings = {
   continuous: false,
   language: "pt-BR",
   speakReplies: false,
+  deviceId: "",
 };
 
 export const DEFAULT_PROVIDERS: ProviderSettings = {

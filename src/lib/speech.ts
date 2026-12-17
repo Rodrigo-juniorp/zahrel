@@ -11,9 +11,17 @@
  * chat e núcleo não podem ouvir ao mesmo tempo. Quem chama `startListening`
  * recebe os trechos por callback; o estado (status/interim) é observável com
  * `useSpeechStatus`/`useSpeechInterim` para os botões e o HUD.
+ *
+ * Microfone escolhido: quando `ListenOptions.deviceId` está preenchido e o
+ * navegador suporta `SpeechRecognition.start(audioTrack)` (Chrome/Edge 135+),
+ * a captura é aberta com `getUserMedia({ audio: { deviceId: { exact } } })` e
+ * a faixa de áudio é entregue ao reconhecedor — ele ouve exatamente o aparelho
+ * escolhido em Ajustes, não só o padrão do sistema. Se o WebView for antigo,
+ * cai no microfone padrão (a UI de Ajustes avisa).
  */
 
 import { useSyncExternalStore } from "react";
+import { describeMicrophoneError, openMicrophoneStream, type MicrophoneFailure } from "./microphones";
 
 // A lib DOM do TypeScript não declara SpeechRecognition: tipos mínimos do que
 // usamos, com o prefixo `webkit` que o Chromium expõe.
@@ -45,7 +53,8 @@ interface RecognitionLike {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
-  start(): void;
+  /** Chrome 135+ aceita uma faixa de áudio: `start(track)` reconhece dela. */
+  start(track?: MediaStreamTrack): void;
   stop(): void;
   abort(): void;
   onstart: (() => void) | null;
@@ -54,7 +63,10 @@ interface RecognitionLike {
   onerror: ((event: RecognitionErrorEvent) => void) | null;
 }
 
-type RecognitionCtor = new () => RecognitionLike;
+type RecognitionCtor = {
+  new (): RecognitionLike;
+  prototype: RecognitionLike;
+};
 
 function recognitionCtor(): RecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -70,6 +82,24 @@ export type SpeechStatus = "unsupported" | "idle" | "starting" | "listening" | "
 /** `true` se este navegador/WebView expõe reconhecimento de voz. */
 export function speechSupported(): boolean {
   return recognitionCtor() !== null;
+}
+
+/**
+ * `true` se o `SpeechRecognition.start` aceita uma faixa de áudio (Chrome/Edge
+ * 135+). Sem isso, o reconhecimento só usa o microfone padrão do sistema — a
+ * escolha de microfone em Ajustes continua valendo para o teste de nível.
+ * Não dá para checar por `start.length`: o Blink expõe o overload opcional com
+ * aridade 0 mesmo quando aceita a track. Então a checagem é pela versão do
+ * motor no user agent (Chrome/Chromium 135+ ou Edge 135+, caso do WebView2).
+ */
+export function supportsTrackInput(): boolean {
+  const Ctor = recognitionCtor();
+  if (!Ctor || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  const edge = ua.match(/Edg\/(\d+)/);
+  const chrome = ua.match(/Chrome\/(\d+)/);
+  const major = edge ? Number(edge[1]) : chrome ? Number(chrome[1]) : NaN;
+  return Number.isFinite(major) && major >= 135;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -88,6 +118,8 @@ export interface ListenOptions {
   language: string;
   /** Ao fim da frase, reinicia para continuar ouvindo. */
   continuous: boolean;
+  /** Microfone escolhido em Ajustes; vazio/ausente = padrão do sistema. */
+  deviceId?: string;
   /** Cada trecho finalizado pelo reconhecedor (frase fechada). */
   onFinal: (text: string) => void;
   onError?: (message: string, code: string) => void;
@@ -102,6 +134,11 @@ let restartTimer: number | null = null;
 let handlers: ListenOptions | null = null;
 /** Depois de uma falha real, o `onend` não pode apagar o status de erro. */
 let keepError = false;
+/** Captura do microfone escolhido: fica viva entre reinícios do contínuo. */
+let micStream: MediaStream | null = null;
+let micDeviceId = "";
+/** Invalida aberturas assíncronas de microfone que ficaram obsoletas. */
+let openToken = 0;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -120,8 +157,23 @@ function setInterim(next: string): void {
   emit();
 }
 
+function stopMicStream(): void {
+  const stream = micStream;
+  micStream = null;
+  micDeviceId = "";
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // faixa já encerrada
+    }
+  }
+}
+
 function teardown(): void {
   want = false;
+  openToken += 1;
   if (restartTimer !== null) {
     window.clearTimeout(restartTimer);
     restartTimer = null;
@@ -139,6 +191,7 @@ function teardown(): void {
       // já estava parado
     }
   }
+  stopMicStream();
   setInterim("");
 }
 
@@ -147,11 +200,70 @@ function scheduleRestart(): void {
   restartTimer = window.setTimeout(() => {
     restartTimer = null;
     if (!want) return;
-    spawn();
+    scheduleSpawn();
   }, 250);
 }
 
-function spawn(): void {
+type MicTrackResult = { track: MediaStreamTrack } | { failure: MicrophoneFailure } | null;
+
+/**
+ * Abre (ou reusa, no reinício do contínuo) a captura do microfone escolhido.
+ * Devolve `null` quando a abertura virou obsoleta (sessão fechada/trocada
+ * durante o getUserMedia) — nesse caso o stream já foi fechado.
+ */
+async function ensureMicTrack(deviceId: string, token: number): Promise<MicTrackResult> {
+  if (micStream && micDeviceId === deviceId) {
+    const live = micStream.getAudioTracks().find((track) => track.readyState === "live");
+    if (live) return { track: live };
+  }
+
+  stopMicStream();
+  try {
+    const stream = await openMicrophoneStream(deviceId);
+    if (token !== openToken) {
+      for (const track of stream.getTracks()) track.stop();
+      return null;
+    }
+    const track = stream.getAudioTracks()[0];
+    if (!track) {
+      for (const other of stream.getTracks()) other.stop();
+      return { failure: { message: "O microfone selecionado não forneceu áudio.", code: "device-not-found" } };
+    }
+    micStream = stream;
+    micDeviceId = deviceId;
+    return { track };
+  } catch (error) {
+    return { failure: describeMicrophoneError(error) };
+  }
+}
+
+/**
+ * Prepara o microfone escolhido e inicia o reconhecimento nele. Sem escolha —
+ * ou em WebView sem suporte a `start(track)` — cai no microfone padrão.
+ */
+function scheduleSpawn(): void {
+  const options = handlers;
+  const deviceId = options?.deviceId ?? "";
+  if (!deviceId || !supportsTrackInput()) {
+    spawnRecognition(null);
+    return;
+  }
+
+  const token = ++openToken;
+  void ensureMicTrack(deviceId, token).then((result) => {
+    if (token !== openToken || !want || handlers !== options || result === null) return;
+    if ("failure" in result) {
+      want = false;
+      keepError = true;
+      setStatus("error");
+      options?.onError?.(result.failure.message, result.failure.code);
+      return;
+    }
+    spawnRecognition(result.track);
+  });
+}
+
+function spawnRecognition(track: MediaStreamTrack | null): void {
   const Ctor = recognitionCtor();
   if (!Ctor) {
     teardown();
@@ -173,17 +285,32 @@ function spawn(): void {
 
   rec.onresult = (event) => {
     let partial = "";
+    let finished = false;
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
       const result = event.results[i];
       const text = result[0]?.transcript ?? "";
       if (result.isFinal) {
         const clean = text.trim();
-        if (clean) options?.onFinal(clean);
+        if (clean) {
+          finished = true;
+          options?.onFinal(clean);
+        }
       } else {
         partial += text;
       }
     }
-    setInterim(partial.trim());
+    setInterim(finished && !options?.continuous ? "" : partial.trim());
+    if (finished && !options?.continuous && want) {
+      // Modo de uma frase: o reconhecedor é criado com `continuous = true`
+      // (para o contínuo sobreviver a pausas), então encerramos aqui após o
+      // primeiro trecho final — antes ele ficava ouvindo até parar na mão.
+      want = false;
+      try {
+        rec.stop();
+      } catch {
+        // já encerrou junto
+      }
+    }
   };
 
   rec.onerror = (event) => {
@@ -218,7 +345,7 @@ function spawn(): void {
   };
 
   try {
-    rec.start();
+    rec.start(track ?? undefined);
   } catch {
     // start() em cima de uma sessão ainda fechando: tenta de novo em seguida
     rec.onstart = null;
@@ -246,7 +373,7 @@ export function startListening(options: ListenOptions): void {
   want = true;
   keepError = false;
   setStatus("starting");
-  spawn();
+  scheduleSpawn();
 }
 
 /** Fecha o microfone e descarta os callbacks da sessão. */

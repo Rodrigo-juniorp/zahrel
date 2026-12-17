@@ -1,7 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { stopSpeaking } from "../../lib/api";
+import {
+  describeMicrophoneError,
+  listMicrophones,
+  microphonesSupported,
+  openMicrophoneStream,
+  startLevelMeter,
+  unlockMicrophoneLabels,
+  type MicrophoneInfo,
+} from "../../lib/microphones";
 import { reloadSettings, saveSettings, setProviders, setVoice, useSettings } from "../../lib/settings";
-import { speechSupported, startListening, stopListening, useSpeechInterim, useSpeechStatus } from "../../lib/speech";
+import {
+  speechSupported,
+  startListening,
+  stopListening,
+  supportsTrackInput,
+  useSpeechInterim,
+  useSpeechStatus,
+} from "../../lib/speech";
 import type { AppStatus, OllamaModel } from "../../lib/types";
 
 function gb(size?: number): string {
@@ -24,25 +40,108 @@ export function SettingsView({
   const [voiceTest, setVoiceTest] = useState<{ ok: boolean; text: string } | null>(null);
   const testing = speechStatus === "listening" || speechStatus === "starting";
 
-  // Sair de Ajustes fecha o microfone caso o teste ainda esteja aberto.
-  useEffect(() => () => stopListening(), []);
+  // Catálogo de microfones e teste de nível do dispositivo escolhido.
+  const [mics, setMics] = useState<MicrophoneInfo[]>([]);
+  const [micsReady, setMicsReady] = useState(false);
+  const [micListError, setMicListError] = useState<string | null>(null);
+  const [micTest, setMicTest] = useState<"idle" | "starting" | "on">("idle");
+  const [micLevel, setMicLevel] = useState(0);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const stopMeterRef = useRef<(() => void) | null>(null);
+  const micTestToken = useRef(0);
+  const disposedRef = useRef(false);
 
-  /** Testar microfone: pede acesso e para a stream imediatamente */
-  const testMicrophone = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      alert("Microfone não disponível neste navegador.");
+  const trackInput = supportsTrackInput();
+  const selectedMic = mics.find((m) => m.deviceId === voice.deviceId) ?? null;
+  const selectedDeviceId = selectedMic ? voice.deviceId : "";
+  const deviceMissing = Boolean(voice.deviceId) && micsReady && !selectedMic;
+  const physicalMics = mics.filter((m) => !m.isDefault);
+  const defaultMic = mics.find((m) => m.isDefault) ?? null;
+  const micNamesVisible = mics.some((m) => m.labelKnown);
+
+  async function refreshMics(): Promise<void> {
+    if (!microphonesSupported()) {
+      setMicsReady(true);
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
-      setVoice({ permission: "granted" });
-      alert("Microfone acessado com sucesso.");
-    } catch {
-      setVoice({ permission: "denied" });
-      alert("Microfone não acessado (permissão negada).");
+    const list = await listMicrophones();
+    if (disposedRef.current) return;
+    setMics(list);
+    setMicsReady(true);
+  }
+
+  /** Libera a permissão só para revelar os nomes e relê a lista. */
+  async function unlockMicrophones(): Promise<void> {
+    setMicListError(null);
+    const ok = await unlockMicrophoneLabels();
+    if (disposedRef.current) return;
+    setVoice({ permission: ok ? "granted" : "denied" });
+    if (!ok) setMicListError("Não foi possível liberar o microfone. Verifique a permissão do Windows.");
+    await refreshMics();
+  }
+
+  /** Encerra o teste de nível sem mexer em estado (seguro no unmount). */
+  function stopMicTest(): void {
+    micTestToken.current += 1;
+    stopMeterRef.current?.();
+    stopMeterRef.current = null;
+    const stream = micStreamRef.current;
+    micStreamRef.current = null;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
     }
-  };
+  }
+
+  function stopMicTestUi(): void {
+    stopMicTest();
+    setMicTest("idle");
+    setMicLevel(0);
+  }
+
+  /** Abre o microfone escolhido e mostra o nível ao vivo (confirma o aparelho). */
+  async function startMicTest(deviceId: string): Promise<void> {
+    stopMicTest();
+    const token = micTestToken.current;
+    setMicTestError(null);
+    setMicLevel(0);
+    setMicTest("starting");
+    try {
+      const stream = await openMicrophoneStream(deviceId || undefined);
+      if (token !== micTestToken.current || disposedRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      micStreamRef.current = stream;
+      setVoice({ permission: "granted" });
+      stopMeterRef.current = startLevelMeter(stream, (level) => {
+        if (token === micTestToken.current) setMicLevel(level);
+      });
+      setMicTest("on");
+    } catch (error) {
+      if (token !== micTestToken.current || disposedRef.current) return;
+      const failure = describeMicrophoneError(error);
+      setMicTest("idle");
+      setMicTestError(failure.message);
+      if (failure.code === "not-allowed") setVoice({ permission: "denied" });
+    }
+  }
+
+  // Ao abrir Ajustes: lê os microfones e acompanha conexão/remoção de aparelhos.
+  // Ao sair: fecha o teste de nível e o microfone do teste de reconhecimento.
+  useEffect(() => {
+    disposedRef.current = false;
+    void refreshMics();
+    const mediaDevices = navigator.mediaDevices;
+    const onDeviceChange = () => void refreshMics();
+    mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
+    return () => {
+      disposedRef.current = true;
+      mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
+      stopMicTest();
+      stopListening();
+    };
+  }, []);
 
   /** Teste real do reconhecimento: ouve uma frase e mostra o que entendeu */
   const testVoiceRecognition = () => {
@@ -50,10 +149,12 @@ export function SettingsView({
       stopListening();
       return;
     }
+    stopMicTestUi();
     setVoiceTest(null);
     startListening({
       language: voice.language,
       continuous: false,
+      deviceId: selectedDeviceId || undefined,
       onFinal: (text) => {
         setVoiceTest({ ok: true, text });
         setVoice({ permission: "granted" });
@@ -212,6 +313,81 @@ export function SettingsView({
               </select>
             </div>
 
+            {/* Catálogo de microfones */}
+            <div style={{ marginTop: 8 }}>
+              <label htmlFor="voice-device">Microfone</label>
+              <select
+                id="voice-device"
+                value={selectedDeviceId}
+                onChange={(e) => {
+                  stopMicTestUi();
+                  setMicTestError(null);
+                  setVoice({ deviceId: e.target.value });
+                }}
+                aria-label="Microfone para entrada de voz"
+                style={{ marginLeft: 8, marginTop: 4 }}
+                disabled={!microphonesSupported()}
+              >
+                <option value="">
+                  Padrão do sistema{defaultMic?.labelKnown ? ` (${defaultMic.label})` : ""}
+                </option>
+                {physicalMics.map((m) => (
+                  <option key={m.deviceId} value={m.deviceId}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ marginLeft: 4 }}
+                onClick={() => void refreshMics()}
+                title="Reler os microfones conectados"
+              >
+                Atualizar lista
+              </button>
+
+              {!microphonesSupported() && (
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--warn)" }}>
+                  Este ambiente não expõe a lista de microfones.
+                </p>
+              )}
+              {microphonesSupported() && micsReady && mics.length === 0 && (
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--text-dim)" }}>
+                  Os nomes dos microfones só aparecem depois de liberar o acesso.{" "}
+                  <button type="button" className="btn btn-sm" onClick={() => void unlockMicrophones()}>
+                    Permitir e listar microfones
+                  </button>
+                </p>
+              )}
+              {microphonesSupported() && mics.length > 0 && !micNamesVisible && (
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--text-dim)" }}>
+                  O navegador escondeu os nomes dos microfones.{" "}
+                  <button type="button" className="btn btn-sm" onClick={() => void unlockMicrophones()}>
+                    Liberar nomes
+                  </button>
+                </p>
+              )}
+              {deviceMissing && (
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--warn)" }}>
+                  O microfone salvo não está mais conectado — usando o padrão.{" "}
+                  <button type="button" className="btn btn-sm" onClick={() => setVoice({ deviceId: "" })}>
+                    Voltar ao padrão
+                  </button>
+                </p>
+              )}
+              {micListError && (
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--danger)" }} role="alert">
+                  {micListError}
+                </p>
+              )}
+              <p className="mono" style={{ fontSize: "0.75rem", marginTop: 6, color: "var(--text-dim)" }}>
+                {trackInput
+                  ? "O microfone escolhido vale para o teste de nível e para o reconhecimento de voz (STT)."
+                  : "Este navegador não aceita escolher o microfone no reconhecimento: o STT usa o padrão do Windows; a escolha acima vale para o teste de nível."}
+              </p>
+            </div>
+
             <div style={{ marginTop: 8, marginBottom: 4 }}>
               <label>
                 <input
@@ -246,10 +422,18 @@ export function SettingsView({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => void testMicrophone()}
-                title="Pedir acesso ao microfone e fechar a captura"
+                onClick={() => {
+                  if (micTest !== "idle") stopMicTestUi();
+                  else void startMicTest(selectedDeviceId);
+                }}
+                disabled={micTest === "starting" || !microphonesSupported()}
+                title="Abrir o microfone escolhido e mostrar o nível de áudio (fale para ver a barra mexer)"
               >
-                Testar microfone
+                {micTest === "starting"
+                  ? "Abrindo…"
+                  : micTest === "on"
+                    ? "Parar teste de nível"
+                    : "Testar microfone"}
               </button>
               <button
                 type="button"
@@ -268,6 +452,24 @@ export function SettingsView({
                 microfone: {voice.permission}
               </span>
             </div>
+
+            {micTest !== "idle" && (
+              <div style={{ marginTop: 10 }}>
+                <div className="mic-meter" aria-hidden="true">
+                  <span style={{ width: `${Math.round(micLevel * 100)}%` }} />
+                </div>
+                <p className="mono" style={{ fontSize: "0.75rem", marginTop: 4, color: "var(--text-dim)" }} role="status">
+                  {micTest === "starting"
+                    ? "abrindo o microfone…"
+                    : `nível: ${Math.round(micLevel * 100)}% — fale para ver a barra mexer (${selectedMic?.label ?? "padrão do sistema"})`}
+                </p>
+              </div>
+            )}
+            {micTestError && (
+              <p className="mono" style={{ fontSize: "0.8125rem", marginTop: 8, color: "var(--danger)" }} role="alert">
+                {micTestError}
+              </p>
+            )}
 
             {testing && (
               <p className="mono" style={{ fontSize: "0.8125rem", marginTop: 8 }} role="status" aria-live="polite">

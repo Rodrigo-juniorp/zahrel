@@ -107,6 +107,7 @@ export function ChatView({ sessions, models, agents, fallbackModel }: ChatViewPr
     startListening({
       language: voice.language,
       continuous: voice.continuous,
+      deviceId: voice.deviceId || undefined,
       onFinal: (text) => {
         setInput((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
         inputRef.current?.focus();

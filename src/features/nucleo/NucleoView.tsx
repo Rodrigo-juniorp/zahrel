@@ -114,6 +114,7 @@ export function NucleoView({ sessions, models, agents, fallbackModel, status, sk
     startListening({
       language: voice.language,
       continuous: voice.continuous,
+      deviceId: voice.deviceId || undefined,
       onFinal: (text) => {
         setDraft((prev) => (prev.trim() ? `${prev.replace(/\s+$/, "")} ${text}` : text));
         inputRef.current?.focus();
